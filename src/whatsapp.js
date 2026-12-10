@@ -115,6 +115,26 @@ function markSocketDead(businessId, phone) {
   activity.recordActivity(businessId, { type: 'disconnect', detail: 'socket silently dead (ws not open)', phone: clean || null });
 }
 
+// Is this send error a DEAD socket (reconnect) or a live socket that
+// rejected one send (retry in place, never reconnect)? Only a dead
+// socket may trigger markSocketDead/scheduleReconnect — a reconnect
+// on a live socket creates a SECOND live socket for the same number
+// and WhatsApp closes them with 440 (connection replaced) in turn
+// (live incident 2026-12-10 12:20:55 PKT: a "bad-request" send
+// failure was treated as a dead socket and the number flapped
+// every 2–3s for 9 minutes). Dead = Boom 428 (DisconnectReason.
+// connectionClosed) or a message saying the connection closed /
+// terminated / was lost. Everything else — bad-request (400), rate
+// limits, an invalid jid, a timeout — is a per-send failure on a
+// live socket and must never schedule a reconnect.
+function isConnectionDeadError(e) {
+  if (!e) return false;
+  const code = (e.output && e.output.statusCode) || e.statusCode;
+  if (code === 428 || code === DisconnectReason.connectionClosed) return true;
+  const msg = String((e && e.message) || '');
+  return /connection (closed|terminated|lost)/i.test(msg);
+}
+
 // Wait until the socket is live again (a reconnect's 'open'), or the
 // timeout runs out. Used to retry a customer reply after a dead socket.
 async function waitForLiveSocket(businessId, phone, timeoutMs) {
@@ -635,6 +655,28 @@ function pairingGapError(business, phone) {
   return err;
 }
 
+// End the previous socket for THIS number before a new session entry
+// replaces it (2026-12-10, live incident 12:20:55 PKT): startSocket
+// used to only REPLACE the sessions entry and never end the old
+// socket, so a reconnect left TWO live sockets for one number —
+// WhatsApp closed them with 440 (connection replaced) in turn, the
+// close handler reconnected, and the number flapped every 2–3s for
+// 9 minutes until a restart cleared it. The pairing path already
+// ends a stale socket this way (its connection.update listeners are
+// removed first so its close event cannot schedule a reconnect or
+// clear the new attempt's state); startSocket now uses this same
+// shared helper. Returns true when a previous socket was ended.
+// Only this number's socket is ever touched.
+function endPreviousSocket(businessId, phone) {
+  const key = sessionKey(businessId, resolveAccountPhone(businessId, phone));
+  const previous = sessions.get(key);
+  if (!previous || !previous.sock) return false;
+  try { previous.sock.ev.removeAllListeners('connection.update'); } catch (_) {}
+  try { previous.sock.end(undefined); } catch (_) {}
+  sessions.delete(key);
+  return true;
+}
+
 async function startSocket(businessId, phone) {
   const clean = String(phone || '').replace(/\D/g, '');
   const { state, saveCreds } = await useMultiFileAuthState(resolveAuthDir(businessId, clean));
@@ -662,6 +704,13 @@ async function startSocket(businessId, phone) {
   wrapDecryptForSessionReset(businessId, sock);
   const key = sessionKey(businessId, clean);
   const prev = sessions.get(key);
+  // End the previous socket for THIS number BEFORE the new session
+  // entry replaces it (2026-12-10, live incident 12:20:55 PKT — see
+  // endPreviousSocket). The old code only replaced the entry, so a
+  // reconnect left two live sockets for one number and WhatsApp
+  // 440'd them in turn. `prev` was captured above, so its stored
+  // status/code survive the replacement.
+  endPreviousSocket(businessId, clean);
   sessions.set(key, {
     businessId,
     phone: clean,
@@ -757,17 +806,13 @@ async function requestPairingCode(businessId, phoneNumber) {
   store.saveBusiness(business);
 
   // End any stale socket for THIS number from an earlier attempt so it
-  // cannot fight this one. Its connection.update listeners are removed
-  // first so its close event cannot schedule a reconnect or clear the
-  // new attempt's state. Another number's socket is never touched.
+  // cannot fight this one (shared helper — same pattern startSocket
+  // uses: its connection.update listeners are removed first so its
+  // close event cannot schedule a reconnect or clear the new
+  // attempt's state). Another number's socket is never touched.
   clearReconnect(businessId, clean);
   reconnectAttempts.delete(sessionKey(businessId, clean));
-  const previous = sessions.get(sessionKey(businessId, clean));
-  if (previous && previous.sock) {
-    try { previous.sock.ev.removeAllListeners('connection.update'); } catch (_) {}
-    try { previous.sock.end(undefined); } catch (_) {}
-  }
-  sessions.delete(sessionKey(businessId, clean));
+  endPreviousSocket(businessId, clean);
 
   // Start EVERY pairing attempt from a clean identity for THIS number
   // only — wipe ONLY this number's auth dir, never another account's
@@ -921,7 +966,10 @@ function attachHandlers(businessId, phone, sock) {
       console.error('WhatsApp connection closed for', businessId, clean, 'code', code);
       // The disconnect event ALWAYS fires, including for a logout —
       // the activity page shows WHY the number stopped answering.
-      activity.recordActivity(businessId, { type: 'disconnect', code: code === undefined ? null : code, phone: clean });
+      // On a 440 the reason rides on THIS record: a second disconnect
+      // record in the same 5s window would be collapsed by the
+      // activity feed's flap dedupe (see recordActivity).
+      activity.recordActivity(businessId, { type: 'disconnect', code: code === undefined ? null : code, phone: clean, detail: code === DisconnectReason.connectionReplaced ? 'connection replaced (440) — another device/session holds this number, reconnecting slowly' : undefined });
       // The socket is dead from here on, whatever the stored status was.
       session.connected = false;
       if (code === DisconnectReason.loggedOut) {
@@ -958,6 +1006,18 @@ function attachHandlers(businessId, phone, sock) {
       // creds to finish logging in; transient drops of a linked session
       // need the same treatment. Only a REGISTERED identity can log in
       // again — an unregistered one has nothing to reconnect with.
+      // 440 (connectionReplaced) is different (2026-12-10, live
+      // incident 12:20:55 PKT): WhatsApp closed this socket because
+      // ANOTHER session took over the number — e.g. a second live
+      // socket for the same number. Reconnecting in 2s just gets
+      // 440'd again while the other session holds the number, and the
+      // attempts reset on every open hides the flap. Back off to the
+      // 30s cap (attempts preset to 4, scheduleReconnect counts it to
+      // 5); the reason rides on the disconnect record above, so the
+      // admin can see another device holds the session.
+      if (code === DisconnectReason.connectionReplaced) {
+        reconnectAttempts.set(sessionKey(businessId, clean), 4);
+      }
       if (isRegistered(businessId, clean)) scheduleReconnect(businessId, clean);
     }
   });
@@ -1424,22 +1484,45 @@ async function handleIncoming(businessId, phone, sock, msg) {
     // socket dead, reconnect, and send the SAME reply once the new
     // socket is live. Text only on the retry — the media may already
     // have gone out, and a second picture would double-send it.
-    console.error('Customer reply send failed, reconnecting + retrying:', (e && e.message) || e);
-    markSocketDead(businessId, clean);
-    try {
-      const live = await waitForLiveSocket(businessId, clean, 25000);
-      const liveSession = sessions.get(sessionKey(businessId, clean));
-      if (live && liveSession && liveSession.sock) {
-        await sendHumanLike(liveSession.sock, replyJid, reply.text, async () => {
-          const sent = await liveSession.sock.sendMessage(replyJid, { text: reply.text });
+    // BUT (2026-12-10, live incident 12:20:55 PKT): not every send
+    // failure means the socket is dead. A "bad-request" send failed
+    // while the socket was still live, and the old code treated ANY
+    // error as a dead socket — markSocketDead + reconnect created a
+    // SECOND live socket for the same number, WhatsApp closed them
+    // with 440 (connection replaced) in turn, and the number flapped
+    // every 2–3s for 9 minutes. So: only a connection-dead error
+    // (see isConnectionDeadError) reconnects. Any other failure
+    // retries ONCE on the same live socket and, if that fails too,
+    // fails the reply WITHOUT reconnecting.
+    if (!isConnectionDeadError(e)) {
+      console.error('Customer reply send failed (socket still live), retrying once without reconnecting:', (e && e.message) || e);
+      try {
+        await sendHumanLike(sock, replyJid, reply.text, async () => {
+          const sent = await sock.sendMessage(replyJid, { text: reply.text });
           sentMsgId = sent && sent.key && sent.key.id;
         });
         replySent = true;
-      } else {
-        console.error('Customer reply retry skipped: socket did not come back live in time');
+      } catch (e2) {
+        console.error('Customer reply retry failed (no reconnect):', (e2 && e2.message) || e2);
       }
-    } catch (e2) {
-      console.error('Customer reply retry failed:', (e2 && e2.message) || e2);
+    } else {
+      console.error('Customer reply send failed, reconnecting + retrying:', (e && e.message) || e);
+      markSocketDead(businessId, clean);
+      try {
+        const live = await waitForLiveSocket(businessId, clean, 25000);
+        const liveSession = sessions.get(sessionKey(businessId, clean));
+        if (live && liveSession && liveSession.sock) {
+          await sendHumanLike(liveSession.sock, replyJid, reply.text, async () => {
+            const sent = await liveSession.sock.sendMessage(replyJid, { text: reply.text });
+            sentMsgId = sent && sent.key && sent.key.id;
+          });
+          replySent = true;
+        } else {
+          console.error('Customer reply retry skipped: socket did not come back live in time');
+        }
+      } catch (e2) {
+        console.error('Customer reply retry failed:', (e2 && e2.message) || e2);
+      }
     }
   }
   if (replySent) console.log('Reply sent to', fromJid, replyJid !== fromJid ? '(via ' + replyJid + ')' : '', sentMsgId ? '(id ' + sentMsgId + ')' : '');
@@ -1679,4 +1762,4 @@ async function removeAccount(businessId, phone) {
   return clean;
 }
 
-module.exports = { requestPairingCode, getSession, sendText, sendTextViaAny, disconnect, removeAccount, pairingVerdictFromFrame, handleIncoming, humanDelayMs, sendHumanLike, startTyping, beginTypingAfterReadPause, waitForMinTyping, READ_PAUSE_MS, MIN_TYPING_MS, MAX_REPLY_WAIT_MS, normalizeReplyDelay, replyDelayMs, MAX_REPLY_DELAY_MS, receiptStatusName, replyJidFor, isConfirmedOrder, teamLineFor, findAgreedPrice, isLiveLinked, liveSenderPhones, restoreLinkedSessions, scheduleReconnect, markSocketDead, waitForLiveSocket, reconnectDelayMs, checkSocketLiveness, clearReconnect, sessions, reconnectAttempts, reconnectTimers, pairingInFlight, resetBrokenSession, wrapDecryptForSessionReset, sessionIdForJid, SESSION_RESET_MIN_GAP_MS, lastSessionReset, sessionKey, authDir, resolveAuthDir, wipeAccountAuthDir, ensureAccounts, accountFor, ensureAccount, primaryPhone, setAccountLinked, syncPrimaryLinkFields, resolveAccountPhone, recordLogout, accountStatus, accountsStatus, restorableAccounts, attachHandlers, isRegistered };
+module.exports = { requestPairingCode, getSession, sendText, sendTextViaAny, disconnect, removeAccount, pairingVerdictFromFrame, handleIncoming, humanDelayMs, sendHumanLike, startTyping, beginTypingAfterReadPause, waitForMinTyping, READ_PAUSE_MS, MIN_TYPING_MS, MAX_REPLY_WAIT_MS, normalizeReplyDelay, replyDelayMs, MAX_REPLY_DELAY_MS, receiptStatusName, replyJidFor, isConfirmedOrder, teamLineFor, findAgreedPrice, isLiveLinked, liveSenderPhones, restoreLinkedSessions, scheduleReconnect, markSocketDead, isConnectionDeadError, endPreviousSocket, waitForLiveSocket, reconnectDelayMs, checkSocketLiveness, clearReconnect, sessions, reconnectAttempts, reconnectTimers, pairingInFlight, resetBrokenSession, wrapDecryptForSessionReset, sessionIdForJid, SESSION_RESET_MIN_GAP_MS, lastSessionReset, sessionKey, authDir, resolveAuthDir, wipeAccountAuthDir, ensureAccounts, accountFor, ensureAccount, primaryPhone, setAccountLinked, syncPrimaryLinkFields, resolveAccountPhone, recordLogout, accountStatus, accountsStatus, restorableAccounts, attachHandlers, isRegistered };
