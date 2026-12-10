@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
 <title>Musa WhatsApp Bot Platform — Brain</title>
-<link rel="stylesheet" href="/style.css?v=20261126">
+<link rel="stylesheet" href="/style.css?v=20261210">
 </head>
 <body class="brain-page">
 <!-- Brain top bar — exactly like the reference: back button, character
@@ -28,6 +28,22 @@
 </div>
 
 <main class="brain-main">
+  <!-- Reply delay (2026-12-10, Zaib): how long the brain waits after a
+       customer's message arrives before replying. 0 = current timing. -->
+  <section class="card" id="replyDelayCard" style="margin:12px">
+    <h2>Reply delay</h2>
+    <p class="muted">The brain waits this long after a customer's message arrives before replying. 0 = current timing (reads, types for ~15 seconds, then replies). Max 10 minutes.</p>
+    <div style="display:flex;gap:8px;align-items:center">
+      <input type="number" id="replyDelayValue" min="0" max="600" step="1" inputmode="numeric" style="flex:1;min-width:0" aria-label="Reply delay">
+      <select id="replyDelayUnit" style="flex:0 0 120px" aria-label="Seconds or minutes">
+        <option value="seconds">Seconds</option>
+        <option value="minutes">Minutes</option>
+      </select>
+      <button class="chat-send" type="button" onclick="saveReplyDelay()">Save</button>
+    </div>
+    <p class="muted" id="replyDelayStatus" style="margin:8px 0 0"></p>
+  </section>
+
   <div id="brainChat" class="brain-chat-list" aria-live="polite">
     <!-- Empty state: the big character + "Hello!" bubble + the start
          pill. As messages arrive the character shrinks and moves up
@@ -93,7 +109,7 @@
 </div>
 
 <div id="toast"></div>
-<script src="/app.js?v=20261126"></script>
-<script src="/brain.js?v=20261126"></script>
+<script src="/app.js?v=20261210"></script>
+<script src="/brain.js?v=20261210"></script>
 </body>
 </html>

@@ -62,11 +62,52 @@ async function loadBrain() {
   try {
     const d = await apiJson(api('/brain'));
     renderBrainMemory(d.brainMemory);
+    loadReplyDelay(d.replyDelaySeconds);
     scrollBrainToBottom();
     brainLoaded = true;
   } catch (e) {
     const msg = String(e.message || '');
     toast('Brain could not be loaded: ' + (msg.includes('Business ID') ? 'go to Home and enter your Business ID first.' : msg));
+  }
+}
+
+// --- Reply delay (2026-12-10, Zaib): seconds the brain waits after a
+// customer's message arrives before replying. 0 = current timing.
+// Stored in seconds on the server; the page shows whole minutes when
+// the value divides evenly (5 minutes, not 300 seconds).
+function loadReplyDelay(seconds) {
+  const input = document.getElementById('replyDelayValue');
+  const unit = document.getElementById('replyDelayUnit');
+  if (!input || !unit) return;
+  const v = (typeof seconds === 'number' && Number.isFinite(seconds)) ? Math.min(600, Math.max(0, Math.round(seconds))) : 0;
+  if (v >= 60 && v % 60 === 0) { unit.value = 'minutes'; input.value = String(v / 60); }
+  else { unit.value = 'seconds'; input.value = String(v); }
+}
+
+async function saveReplyDelay() {
+  const input = document.getElementById('replyDelayValue');
+  const unit = document.getElementById('replyDelayUnit');
+  const status = document.getElementById('replyDelayStatus');
+  if (!input) return;
+  let seconds = Math.round(Number(input.value));
+  if (!Number.isFinite(seconds)) seconds = 0;
+  if (unit && unit.value === 'minutes') seconds *= 60;
+  seconds = Math.min(600, Math.max(0, seconds));
+  try {
+    await apiJson(api('/settings'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ replyDelaySeconds: seconds }),
+    });
+    loadReplyDelay(seconds);
+    const label = seconds === 0 ? 'current timing (no extra delay)'
+      : seconds >= 60 && seconds % 60 === 0 ? (seconds / 60) + ' minute' + (seconds === 60 ? '' : 's')
+      : seconds + ' second' + (seconds === 1 ? '' : 's');
+    if (status) status.textContent = 'Saved — the brain will reply ' + label + ' after a customer\'s message.';
+    toast('Reply delay saved.');
+  } catch (e) {
+    if (status) status.textContent = 'Could not save: ' + e.message;
+    toast('Could not save reply delay: ' + e.message);
   }
 }
 

@@ -3,21 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0b3b37">
+<meta name="theme-color" content="#ffffff">
 <title>Musa WhatsApp Bot Platform — Connect</title>
-<link rel="stylesheet" href="/style.css?v=20261126">
-<style>
-/* Claim-a-number rows (Connect only): same white + dark-blue row
-   language as the Live Activity page — no other colors. */
-.pool-row { display: flex; gap: 12px; align-items: center; border: 1px solid var(--border); border-radius: 16px; padding: 13px 14px; margin: 0 0 10px; background: #ffffff; }
-.pool-row:last-child { margin-bottom: 0; }
-.pool-row b { flex: 1; min-width: 0; font-size: 15px; word-break: break-word; }
-.pool-row button { margin-top: 0; }
-.card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
-.card-head h2 { margin: 0; flex: 1; }
-.section-icon { width: 24px; height: 24px; color: var(--navy); flex: none; }
-.section-icon svg { width: 24px; height: 24px; display: block; }
-</style>
+<link rel="stylesheet" href="/style.css?v=20261210">
 </head>
 <body>
 <header class="topbar">
@@ -31,7 +19,7 @@
 <aside class="drawer" id="drawer" aria-label="Menu">
   <div class="drawer-head">
     <span class="drawer-title">Musa <em>WhatsApp Bot</em></span>
-    <button class="drawer-close" id="drawerClose" type="button" aria-label="Close menu">✕</button>
+    <button class="drawer-close" id="drawerClose" type="button" aria-label="Close menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
   </div>
   <nav class="drawer-nav">
     <a href="/index.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>Home</a>
@@ -80,7 +68,7 @@
       <p class="limit-note" id="pairingLimitNote" data-phone="" hidden></p>
       <p class="muted" id="pairingCountdown"></p>
       <p class="muted" id="pairingHelp"></p>
-      <p>Connection status: <span id="statusBadge" class="badge not-linked">● NOT LINKED</span>
+      <p>Connection status: <span id="statusBadge" class="badge not-linked">NOT LINKED</span>
         <button class="secondary small" onclick="refreshStatus()">Refresh status</button></p>
       <p class="muted" id="statusDetail">WhatsApp is not linked yet.</p>
       <details class="help-details">
@@ -107,6 +95,6 @@
 </main>
 
 <div id="toast"></div>
-<script src="/app.js?v=20261126"></script>
+<script src="/app.js?v=20261210"></script>
 </body>
 </html>

@@ -307,7 +307,10 @@ async function refreshStatus() {
     const connecting = !linked && (d.whatsappStatus === 'connecting' || d.whatsappStatus === 'disconnected');
     if (has('statusBadge')) {
       const badge = $('statusBadge');
-      badge.textContent = linked ? '● LINKED' : (d.whatsappStatus === 'waiting-pairing' ? '● WAITING — enter the code' : (connecting ? '● CONNECTING…' : '● NOT LINKED'));
+      // P1 UI clarity: no bullet text prefix — the badge already shows
+      // its dot from .badge::before in style.css; the text character
+      // was a second, misaligned dot.
+      badge.textContent = linked ? 'LINKED' : (d.whatsappStatus === 'waiting-pairing' ? 'WAITING — enter the code' : (connecting ? 'CONNECTING…' : 'NOT LINKED'));
       badge.className = 'badge ' + (linked ? 'linked' : (d.whatsappStatus === 'waiting-pairing' || connecting ? 'waiting' : 'not-linked'));
     }
     if (has('statusDetail')) {
@@ -335,6 +338,12 @@ async function refreshStatus() {
           return '<div class="pool-row"><b>' + esc(phone) + '</b>' +
             '<span class="badge ' + (isLinked ? 'linked' : 'not-linked') + '">' + esc(status) + '</span>' +
             (isLinked ? '<button class="small danger" type="button" onclick="disconnectNumber(\'' + esc(phone) + '\')">Disconnect</button>' : '') +
+            // Permanent remove (2026-12-10, Part 2): every listed account
+            // gets one — the list only ever holds stored-linked accounts,
+            // so a Remove here always means a real logout. A stored-linked
+            // account with a dead socket shows no Disconnect button, but
+            // still gets Remove: that is how a dead stored link is cleared.
+            '<button class="small danger" type="button" onclick="removeAccountNumber(\'' + esc(phone) + '\')">Remove</button>' +
             '</div>';
         }).join('');
       }
@@ -387,6 +396,23 @@ async function disconnectNumber(phone) {
     // it explicitly with the Release button next to the claim.
     refreshStatus(); loadClaims();
   } catch (e) { toast('Disconnect failed: ' + e.message); }
+}
+
+// Permanent remove (2026-12-10, Part 2): logs the number out for good,
+// wipes its saved login and deletes it from the list — unlike
+// Disconnect, which is temporary and keeps the entry. The number can
+// be linked again later with a fresh pairing code. Removing also
+// auto-releases the number's pool claim, so the claim list refreshes
+// too (loadClaims).
+async function removeAccountNumber(phone) {
+  if (!phone) return;
+  if (!confirm('Remove ' + phone + ' permanently? This logs the number out, wipes its saved login and removes it from this list. You can link the number again later with a fresh pairing code.')) return;
+  try {
+    await apiJson(api('/accounts/' + encodeURIComponent(phone) + '/remove'), { method: 'POST', headers: { 'Content-Type': 'application/json' } });
+    stopCountdown(); if (has('pairingCode')) $('pairingCode').textContent = '— — — —';
+    toast('Number removed.');
+    refreshStatus(); loadClaims();
+  } catch (e) { toast('Remove failed: ' + e.message); }
 }
 
 // --- Business Prompt / Plan ---

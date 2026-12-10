@@ -10,6 +10,12 @@
    states). Buttons are white 3D with dark-blue shadows; primary
    actions are dark blue with white icons, like the Brain composer.
    - Burger drawer replaces the bottom nav (one burger button, top-left).
+   - P1 UI CLARITY (2026-12-10, Zaib): every screen clean and front-facing
+     — muted small text darkened to a readable contrast, the drawer close
+     is a proper SVG X (never a text character), shared row styles live
+     here once instead of copy-pasted per page, and small-phone rules keep
+     the Brain composer + pairing-code boxes inside a 360px screen.
+     Buttons are SVG icons or plain text only — never emoji.
    - FIXED ACTION BARS (2026-11-20, Zaib: buttons were falling off the
      screen): every page is a 100dvh flex column — top bar (fixed),
      scrollable middle (overflow-y: auto), and a fixed bottom action bar
@@ -24,7 +30,9 @@
   --ink: #0b1e3f;
   --ink-soft: #22355c;
   --muted: #5a6b8a;
-  --muted-2: #8b98ad;
+  --muted-2: #66748f; /* P1 UI clarity (2026-12-10): was #8b98ad — ~3.0:1 on
+     white, too faint for 11–13px labels (bottom nav, step indicator,
+     timestamps). #66748f is ~4.7:1, readable at small sizes. */
   --bg: #ffffff;
   --card: #ffffff;
   --border: #dfe6f2;
@@ -132,6 +140,7 @@ header.topbar {
   display: inline-flex; align-items: center; justify-content: center;
 }
 .drawer-close:hover { background: var(--navy-tint-2); filter: none; }
+.drawer-close svg { width: 18px; height: 18px; display: block; }
 .drawer-nav { display: flex; flex-direction: column; gap: 4px; padding-top: 12px; overflow-y: auto; }
 .drawer-nav a {
   display: flex; align-items: center; gap: 13px;
@@ -314,7 +323,7 @@ input, textarea, select {
   border: 1.5px solid var(--border); border-radius: var(--radius-input);
   font: inherit; font-size: 16px; background: #fff; color: var(--ink);
 }
-input::placeholder, textarea::placeholder { color: #9aa5b8; }
+input::placeholder, textarea::placeholder { color: #75819a; /* P1: was #9aa5b8, too faint to read */ }
 input:focus, textarea:focus, select:focus {
   outline: none;
   border-color: var(--navy);
@@ -437,6 +446,10 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 20px 0; }
   min-width: 0;
 }
 .stat-num { font-size: 28px; font-weight: 800; line-height: 1.1; color: var(--navy-deep); letter-spacing: -.02em; word-break: break-word; }
+/* P1 UI clarity: the Bot-prompt stat shows words ("Not set"), not a
+   number — 28px wraps it into two cramped lines in a 3-column stat.
+   20px keeps it on one readable line. */
+.stat-num-text { font-size: 20px; line-height: 1.25; }
 .stat-label { color: var(--muted); font-size: 12.5px; font-weight: 600; margin-top: 4px; }
 
 /* --- Media / Leads list items --------------------------------------------- */
@@ -451,6 +464,44 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 20px 0; }
 .lead .meta { color: var(--muted); font-size: 13px; word-break: break-word; }
 .media-item .muted, .lead .muted { font-size: 13.5px; }
 .list-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+
+/* --- Shared rows (P1 UI clarity, 2026-12-10): these row styles were
+   copy-pasted as inline <style> in Connect / Bulk / Live Activity /
+   Admin — now one shared definition so every row looks the same.
+   flex-wrap keeps a long phone number + two buttons from overflowing
+   a 360px phone: the buttons drop to a second line instead of
+   pushing past the screen edge. */
+.pool-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; border: 1px solid var(--border); border-radius: 16px; padding: 13px 14px; margin: 0 0 10px; background: #ffffff; }
+.pool-row:last-child { margin-bottom: 0; }
+.pool-row b { flex: 1 1 120px; min-width: 0; font-size: 15px; word-break: break-word; }
+.pool-row button { margin-top: 0; }
+/* Sender + gap row (Bulk only, 2026-12-10): the gap input and its
+   unit sit side by side, like the wizard's other paired controls. */
+.gap-row { display: flex; gap: 8px; }
+.gap-row input { flex: 1; min-width: 0; }
+.gap-row select { width: auto; flex: none; }
+.card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.card-head h2 { margin: 0; flex: 1; }
+.section-icon { width: 24px; height: 24px; color: var(--navy); flex: none; }
+.section-icon svg { width: 24px; height: 24px; display: block; }
+/* Live Activity + Admin rows: icon + body + time/badge, same language. */
+.live-dot { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: var(--green-dark); }
+.live-dot i { width: 9px; height: 9px; border-radius: 50%; background: var(--green); flex: none; box-shadow: 0 0 0 2px var(--green-tint); }
+.act-row { display: flex; gap: 12px; align-items: flex-start; border: 1px solid var(--border); border-radius: 16px; padding: 13px 14px; margin: 0 0 10px; background: #ffffff; }
+.act-row:last-child { margin-bottom: 0; }
+.act-icon { width: 40px; height: 40px; flex: none; border-radius: 12px; background: var(--navy-tint); color: var(--navy); display: flex; align-items: center; justify-content: center; }
+.act-icon svg { width: 22px; height: 22px; display: block; }
+.act-icon.warn { background: var(--amber-bg); color: var(--amber); }
+.act-icon.bad { background: var(--red-tint); color: var(--red); }
+.act-body { flex: 1; min-width: 0; }
+.act-body b { display: block; font-size: 15px; line-height: 1.35; word-break: break-word; }
+.act-body .act-sub { display: block; color: var(--muted); font-size: 13.5px; line-height: 1.5; margin-top: 2px; word-break: break-word; }
+.act-body .act-text { display: block; font-size: 14.5px; line-height: 1.55; margin-top: 4px; word-break: break-word; }
+.act-time { flex: none; color: var(--muted-2); font-size: 12.5px; font-weight: 700; white-space: nowrap; }
+.act-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.act-head h2 { margin: 0; }
+.private-badge { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; font-size: 12.5px; font-weight: 800; background: var(--navy-tint); color: var(--navy-deep); white-space: nowrap; }
+.private-badge svg { width: 13px; height: 13px; }
 
 /* --- File chooser ---------------------------------------------------------- */
 .file-btn {
@@ -681,8 +732,24 @@ body.brain-page { background: #ffffff; }
 .file-pending-body { flex: 1; min-width: 0; }
 .file-pending-body b { display: block; font-size: 13px; margin-bottom: 6px; word-break: break-all; }
 .file-pending-body input { margin: 0 0 8px; min-height: 48px; }
-.file-pending-actions { display: flex; gap: 8px; }
+.file-pending-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+/* P1: the buttons are content-sized and wrap instead of squeezing
+   "Send to brain" into two cramped lines on a 360px phone. */
+.file-pending-actions button { width: auto; flex: none; }
 .file-pending-actions .chat-send { padding: 11px 14px; min-height: 44px; }
+
+/* --- Prompt page (legacy page, P1: these classes were unstyled) --------- */
+.notice {
+  background: var(--navy-tint); border: 1px solid var(--navy-tint-2);
+  border-radius: 14px; padding: 13px 15px;
+  font-size: 14.5px; line-height: 1.55; color: var(--ink-soft); margin: 0 0 12px;
+}
+.sub { color: var(--muted); font-size: 14.5px; line-height: 1.6; margin: 0 0 6px; }
+.saved {
+  border: 1px solid var(--border); border-radius: 14px; background: #fff;
+  padding: 13px 14px; font-size: 14.5px; line-height: 1.6; white-space: pre-wrap;
+  word-break: break-word; margin-top: 6px;
+}
 .file-pending-actions button.secondary { margin-top: 0; }
 .purpose-row label { display: flex; gap: 8px; align-items: flex-start; font-weight: 400; font-size: 14px; margin: 8px 0; }
 
@@ -770,4 +837,20 @@ body.brain-page { background: #ffffff; }
 }
 @media (min-width: 960px) {
   #pairingCode { font-size: 36px; letter-spacing: 8px; }
+}
+
+/* --- Small phones (P1 UI clarity, 2026-12-10): the Brain composer holds
+   five fixed buttons + the text input — at 360px and below the input is
+   squeezed to ~25px wide. Shrink the icon buttons so the input keeps a
+   usable width, and shrink the pairing-code boxes so six of them + gaps
+   still fit a 320px screen. */
+@media (max-width: 380px) {
+  .brain-composer { gap: 6px; padding: 6px 8px; }
+  .brain-composer .icon-btn { width: 42px; height: 42px; min-height: 42px; }
+  .brain-composer .icon-btn svg { width: 20px; height: 20px; }
+  .brain-composer .brain-mic { width: 52px; height: 52px; min-height: 52px; }
+  .brain-composer .brain-mic svg { width: 24px; height: 24px; }
+  .brain-composer .brain-send { width: 48px; height: 48px; min-height: 48px; }
+  .code-boxes { gap: 6px; font-size: 24px; }
+  .code-boxes span { width: 40px; height: 48px; }
 }
