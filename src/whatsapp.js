@@ -206,7 +206,21 @@ function wrapDecryptForSessionReset(businessId, sock) {
     try {
       return await origDecrypt(opts);
     } catch (err) {
-      if (err && /bad mac/i.test(err.message || '')) {
+      // A broken session must trigger the reset. NOTE (2026-12-06, root
+      // cause of the 00:18–00:26 PKT storm): libsignal's
+      // SessionCipher.decryptWithSessions SWALLOWS the per-session Bad MAC
+      // error (it only console.errors it) and rethrows a GENERIC
+      // SessionError("No matching sessions found for message") — verified
+      // in installed node_modules/libsignal/src/session_cipher.js. The old
+      // /bad mac/i-only match NEVER saw that message, so the reset never
+      // fired (zero "Reset broken Signal session" lines in Railway logs
+      // 00:29 PKT 6 Dec) and the storm ran forever. Match the generic
+      // error too: it only occurs when sessions exist but none can
+      // decrypt, i.e. the stored session is stale/broken — exactly the
+      // reset case. ("No sessions available" is a different error and is
+      // NOT matched: nothing to delete, the sender pre-keys on retry.)
+      const msg = (err && err.message) || '';
+      if (/bad mac/i.test(msg) || /no matching sessions found/i.test(msg)) {
         // Fire-and-forget: the decrypt already failed; the reset only
         // unblocks the sender's NEXT retry, so never hold up this throw.
         const sessionId = sessionIdForJid(opts && opts.jid);
