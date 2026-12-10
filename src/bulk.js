@@ -53,6 +53,52 @@ function waLink(phone, message) {
   return 'https://wa.me/' + digits + '?text=' + encodeURIComponent(String(message || ''));
 }
 
+// --- Campaign sender + gap (2026-12-10, Zaib) ---
+// A campaign can send from the primary number, from ALL linked numbers
+// (round-robin), or from one specific linked number — and the gap
+// between sends is selectable in seconds or minutes, so WhatsApp does
+// not ban the number. gapSeconds is canonical; gapUnit is stored only
+// for display. Bounds: 5s (faster is a ban risk) to 3600s (1 hour).
+const GAP_MIN_SECONDS = 5;
+const GAP_MAX_SECONDS = 3600;
+
+// Parse a gap value + unit into canonical seconds. An empty value
+// means "no custom gap" -> { seconds: null } (the runner keeps the
+// 8–15s random pacing). Anything unparseable or out of bounds is
+// { error } — never a silent clamp, so the wizard can show the reason.
+function parseGap(value, unit) {
+  if (value === undefined || value === null || String(value).trim() === '') return { seconds: null };
+  const n = Number(String(value).trim());
+  if (!Number.isFinite(n) || n <= 0) return { error: 'Gap must be a number of seconds or minutes' };
+  const seconds = Math.round(n * (unit === 'minutes' ? 60 : 1));
+  if (seconds < GAP_MIN_SECONDS || seconds > GAP_MAX_SECONDS) {
+    return { error: 'Gap must be between 5 seconds and 60 minutes' };
+  }
+  return { seconds };
+}
+
+function digitsOf(v) { return String(v || '').replace(/\D/g, ''); }
+
+// Ordered sender candidates for a campaign's sendFrom value, from the
+// business's stored accounts[] (accounts[0] is the primary).
+//   'primary' (or missing) -> [primary]
+//   'all'                 -> every STORED-linked phone, in accounts[] order
+//   '<digits>'            -> [that phone] when it is one of the accounts, else []
+// Deduplicated. Live-ness is NOT checked here — the runner intersects
+// this list with liveSenderPhones(), so a dead socket is never picked.
+function senderCandidates(accounts, sendFrom) {
+  const list = Array.isArray(accounts) ? accounts : [];
+  const phones = list.filter((a) => a && a.phone).map((a) => digitsOf(a.phone)).filter(Boolean);
+  const sf = sendFrom === undefined || sendFrom === null ? 'primary' : String(sendFrom).trim();
+  if (sf === 'primary') return phones.length ? [phones[0]] : [];
+  if (sf === 'all') {
+    return [...new Set(list.filter((a) => a && a.linked === true && a.phone).map((a) => digitsOf(a.phone)).filter(Boolean))];
+  }
+  const d = digitsOf(sf);
+  if (!d) return [];
+  return phones.includes(d) ? [d] : [];
+}
+
 // Send ONE bulk message through a Baileys socket (2026-11-21, Zaib:
 // a campaign may carry a picture, video or voice note, with the text).
 // Image/video go WITH the message as their caption; audio has no
@@ -73,4 +119,4 @@ async function sendBulkMessage(sock, jid, media, buffer, messageText) {
   await sock.sendMessage(jid, { text: msg });
 }
 
-module.exports = { parseNumbers, normalizeNumber, waLink, MAX_NUMBERS, sendBulkMessage };
+module.exports = { parseNumbers, normalizeNumber, waLink, MAX_NUMBERS, sendBulkMessage, parseGap, senderCandidates, GAP_MIN_SECONDS, GAP_MAX_SECONDS };

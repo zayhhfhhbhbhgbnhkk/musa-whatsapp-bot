@@ -440,15 +440,15 @@ function recordLogout(business, phone, code, reason) {
 }
 
 // Live per-account status for the board / admin overview: one entry
-// per account in business.accounts[], each with its OWN live truth.
-// `linked` is true only while that number's socket is really open —
-// never the stored flag alone (the stored flag survives restarts and
-// a dead socket). An account with no session at all reports
-// 'not-linked'. NOTE (verified 26 Nov): the stored phone and the last
-// CONNECTED number can differ (a pairing request can change the
-// stored phone without a successful connect) — this status is built
-// from the live sockets, not the stored phone, so it cannot lie that
-// way.
+// per STORED-LINKED account only (2026-12-10, Part 2 permanent
+// remove). A stored-unlinked account — e.g. mid-pairing, or a number
+// that was disconnected — never shows here, so a removed or
+// never-linked number cannot linger in the list. Each listed entry
+// still carries its OWN live truth via isLiveLinked: a stored-linked
+// account whose socket is dead still shows, with whatsappStatus
+// 'disconnected', because the server auto-reconnects it. A mid-pairing
+// account's code still shows via the top-level pairingCode fields on
+// /status, which this filter does not touch.
 function accountStatus(business, phone) {
   const clean = String(phone || '').replace(/\D/g, '');
   const entry = accountFor(business, clean);
@@ -466,7 +466,11 @@ function accountStatus(business, phone) {
 }
 
 function accountsStatus(business) {
-  return ensureAccounts(business).map((a) => accountStatus(business, a.phone));
+  // Stored-linked accounts only (see accountStatus above): a
+  // stored-unlinked account never appears in /status or the admin
+  // overview, and a permanently removed account is gone from
+  // accounts[] entirely, so it can never show again.
+  return ensureAccounts(business).filter((a) => a.linked === true).map((a) => accountStatus(business, a.phone));
 }
 
 // Accounts worth restoring on boot: flagged linked AND holding
@@ -1028,6 +1032,19 @@ const READ_PAUSE_MS = 5000;
 const MIN_TYPING_MS = 15000;
 const MAX_REPLY_WAIT_MS = 55000;
 
+// Reply delay (2026-12-10, Zaib): the owner decides how long the
+// brain waits after a customer's message arrives before replying.
+// 0 = current timing, max 600 seconds = 10 minutes. Non-numbers and
+// missing values are ignored (0); out-of-range numbers are clamped.
+const MAX_REPLY_DELAY_MS = 600000;
+function normalizeReplyDelay(v) {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return 0;
+  return Math.min(600, Math.max(0, v));
+}
+function replyDelayMs(business) {
+  return normalizeReplyDelay(business && business.replyDelaySeconds) * 1000;
+}
+
 // Start typing only after the read pause: the bot reads the message
 // first, then types. Returns { stop, startedAt }.
 async function beginTypingAfterReadPause(sock, jid, arrivedAt, readPauseMs) {
@@ -1359,6 +1376,17 @@ async function handleIncoming(businessId, phone, sock, msg) {
   // real send.
   await waitForMinTyping(typing.startedAt, arrivedAt);
   stopTyping();
+  // Owner reply delay (2026-12-10, Zaib): the brain waits until this
+  // long after the customer's message arrived before replying — so
+  // the effective send time is max(existing human timing, the
+  // owner-chosen delay). Typing self-stops after 75s, so with a long
+  // delay the customer sees typing stop before the reply arrives —
+  // acceptable. Applies ONLY to the brain's customer reply below
+  // (not the team line or lead alerts), and NOT re-waited on the
+  // send-retry path (the retry sends at once via sendHumanLike).
+  const delayUntil = arrivedAt + replyDelayMs(business);
+  const delayRemaining = delayUntil - Date.now();
+  if (delayRemaining > 0) await sleep(delayRemaining);
   // Send media first if the AI picked one, then the short text reply.
   // The media always goes WITH a written line about what it is —
   // never a bare photo/video. The caption is ALWAYS the AI's own short
@@ -1449,7 +1477,7 @@ async function handleIncoming(businessId, phone, sock, msg) {
       try { await sendText(businessId, replyJid, teamLineFor(ai.detectLanguage(text)), clean); } catch (e) { console.error('team line send failed:', e && e.message); }
     }
     const historyText = history.map((h) => `${h.role === 'customer' ? 'Customer' : 'Bot'}: ${h.text}`).join('\n');
-    await leads.captureAndForward(business, fromJid, historyText, (bid, jid, t) => sendText(bid, jid, t, clean), { displayName, isLid });
+    await leads.captureAndForward(business, fromJid, historyText, (bid, jid, t) => sendTextViaAny(bid, jid, t, clean), { displayName, isLid });
   } else if (leads.looksLikeLead(text, business)) {
     // Lead-looking message but NO confirmation yet (2026-11-22, Zaib:
     // the alert comes only after the customer says "han theek hai") —
@@ -1470,8 +1498,21 @@ function isLiveLinked(businessId, phone) {
   return !!(s && s.sock && s.connected === true && s.status === 'linked');
 }
 
-// On boot, reconnect every account whose stored flag says linked and
-// whose auth creds are still registered — so a restart / redeploy never
+// Phones of the accounts that are live-linked RIGHT NOW (stored-linked
+// AND a real open socket), in accounts[] order. The campaign runner
+// intersects its sender candidates with this list — a number whose
+// socket died mid-run is never picked again, and a stored-linked flag
+// alone never counts (it survives restarts and dead sockets).
+function liveSenderPhones(businessId) {
+  let business = null;
+  try { business = store.getBusiness(businessId); } catch (_) { return []; }
+  if (!business || !business.id) return [];
+  return ensureAccounts(business)
+    .filter((a) => a && a.phone && a.linked === true && isLiveLinked(businessId, a.phone))
+    .map((a) => a.phone);
+}
+
+// On boot, reconnect every account whose stored flag says linked and// whose auth creds are still registered — so a restart / redeploy never
 // silently kills the link and the owner never has to re-link. EVERY
 // linked account is restored, not just the primary. Accounts without
 // registered creds are skipped (nothing to reconnect with).
@@ -1510,6 +1551,50 @@ async function sendText(businessId, jid, text, phone) {
     throw new Error('WhatsApp not linked for this business');
   }
   return session.sock.sendMessage(jid, { text });
+}
+
+// Lead-alert fallback (2026-12-10, Zaib): owner lead alerts must go out
+// via ANY linked number, not the primary only. The primary 923438220191
+// was down while 923114033546 was linked, so alerts failed even though
+// a working number existed. sendText() above stays primary-only (the
+// customer reply path) — this one tries every live-linked account in
+// order until one sends. Candidate order: the preferred account first
+// (the number the customer messaged, when the caller knows it), then
+// the primary account, then the remaining linked accounts in
+// accounts[] order. A failed candidate never throws a raw Baileys
+// error — it is recorded and the next candidate is tried; only when
+// every candidate fails does the last error surface, and when no
+// account is live-linked at all the caller gets the plain reason.
+async function sendTextViaAny(businessId, jid, text, preferredPhone) {
+  const ordered = [];
+  const add = (phone) => {
+    const clean = String(phone || '').replace(/\D/g, '');
+    if (!clean || ordered.includes(clean)) return;
+    if (isLiveLinked(businessId, clean)) ordered.push(clean);
+  };
+  add(preferredPhone);
+  let business = null;
+  try { business = store.getBusiness(businessId); } catch (_) { business = null; }
+  if (business) {
+    const accounts = ensureAccounts(business);
+    if (accounts.length) add(accounts[0].phone);
+    for (const a of accounts) add(a.phone);
+  } else {
+    add(resolveAccountPhone(businessId));
+  }
+  if (!ordered.length) throw new Error('WhatsApp not linked for this business');
+  let lastError = null;
+  for (const phone of ordered) {
+    try {
+      const session = getSession(businessId, phone);
+      const sent = await session.sock.sendMessage(jid, { text });
+      return { phone, id: (sent && sent.key && sent.key.id) || null };
+    } catch (e) {
+      lastError = e;
+      console.error('Lead alert send failed via', phone, '— trying next linked number:', (e && e.message) || e);
+    }
+  }
+  throw lastError;
 }
 
 async function disconnect(businessId, phone) {
@@ -1554,4 +1639,44 @@ async function disconnect(businessId, phone) {
   return target;
 }
 
-module.exports = { requestPairingCode, getSession, sendText, disconnect, pairingVerdictFromFrame, handleIncoming, humanDelayMs, sendHumanLike, startTyping, beginTypingAfterReadPause, waitForMinTyping, READ_PAUSE_MS, MIN_TYPING_MS, MAX_REPLY_WAIT_MS, receiptStatusName, replyJidFor, isConfirmedOrder, teamLineFor, findAgreedPrice, isLiveLinked, restoreLinkedSessions, scheduleReconnect, markSocketDead, waitForLiveSocket, reconnectDelayMs, checkSocketLiveness, clearReconnect, sessions, reconnectAttempts, reconnectTimers, pairingInFlight, resetBrokenSession, wrapDecryptForSessionReset, sessionIdForJid, SESSION_RESET_MIN_GAP_MS, lastSessionReset, sessionKey, authDir, resolveAuthDir, wipeAccountAuthDir, ensureAccounts, accountFor, ensureAccount, primaryPhone, setAccountLinked, syncPrimaryLinkFields, resolveAccountPhone, recordLogout, accountStatus, accountsStatus, restorableAccounts, attachHandlers, isRegistered };
+// Permanent remove / logout (2026-12-10, Part 2, Zaib): the number is
+// logged out FOREVER — it disconnects, its auth dir is wiped, and its
+// accounts[] entry is deleted, so it never shows in /status or the
+// admin overview again. Unlike disconnect() (temporary: the entry
+// stays, stored-unlinked, and the number can be re-linked from the
+// same entry), this drops the entry entirely. The number CAN be linked
+// again later with a fresh pairing code — requestPairingCode re-creates
+// the entry via ensureAccount.
+//   - A missing account is a safe no-op: nothing is wiped, saved or
+//     removed, and the (normalized) phone is still returned, so the
+//     route can answer ok with the current accounts.
+//   - Primary re-mirroring: if the removed account WAS the primary,
+//     the next account becomes primary via syncPrimaryLinkFields; if
+//     NO accounts remain, business.phone / linked / linkedAt are
+//     cleared explicitly (syncPrimaryLinkFields returns early on an
+//     empty accounts list, so it cannot do this itself). A dangling
+//     primary is never left behind.
+async function removeAccount(businessId, phone) {
+  const business = store.getBusiness(businessId);
+  const clean = String(phone || '').replace(/\D/g, '') || primaryPhone(business);
+  if (!accountFor(business, clean)) return clean;
+  // disconnect() does (a): it ends the live socket (logout), clears
+  // reconnect / pairing state for this number only, clears the stored
+  // linked flag, and wipes ONLY this number's auth dir. The entry
+  // itself is still in accounts[] at this point, so a primary
+  // account's legacy flat auth files are still wiped with it.
+  await disconnect(businessId, clean);
+  const updated = store.getBusiness(businessId);
+  updated.accounts = ensureAccounts(updated).filter((a) => a.phone !== clean);
+  if (updated.accounts.length) {
+    syncPrimaryLinkFields(updated);
+  } else {
+    updated.phone = '';
+    updated.linked = false;
+    updated.linkedAt = null;
+  }
+  store.saveBusiness(updated);
+  return clean;
+}
+
+module.exports = { requestPairingCode, getSession, sendText, sendTextViaAny, disconnect, removeAccount, pairingVerdictFromFrame, handleIncoming, humanDelayMs, sendHumanLike, startTyping, beginTypingAfterReadPause, waitForMinTyping, READ_PAUSE_MS, MIN_TYPING_MS, MAX_REPLY_WAIT_MS, normalizeReplyDelay, replyDelayMs, MAX_REPLY_DELAY_MS, receiptStatusName, replyJidFor, isConfirmedOrder, teamLineFor, findAgreedPrice, isLiveLinked, liveSenderPhones, restoreLinkedSessions, scheduleReconnect, markSocketDead, waitForLiveSocket, reconnectDelayMs, checkSocketLiveness, clearReconnect, sessions, reconnectAttempts, reconnectTimers, pairingInFlight, resetBrokenSession, wrapDecryptForSessionReset, sessionIdForJid, SESSION_RESET_MIN_GAP_MS, lastSessionReset, sessionKey, authDir, resolveAuthDir, wipeAccountAuthDir, ensureAccounts, accountFor, ensureAccount, primaryPhone, setAccountLinked, syncPrimaryLinkFields, resolveAccountPhone, recordLogout, accountStatus, accountsStatus, restorableAccounts, attachHandlers, isRegistered };

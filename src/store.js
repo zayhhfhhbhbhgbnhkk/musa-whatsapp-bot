@@ -55,6 +55,10 @@ function defaultBusiness(id) {
     // it. Survives restarts so the admin can see WHEN and WHY a link
     // died. Null when no logout has ever been recorded.
     lastLogout: null,
+    // Reply delay (2026-12-10, Zaib): seconds the brain waits AFTER a
+    // customer's message arrives before replying. 0 = current timing
+    // (read pause + 15s typing + human delay). Max 600 = 10 minutes.
+    replyDelaySeconds: 0,
     createdAt: new Date().toISOString(),
   };
 }
