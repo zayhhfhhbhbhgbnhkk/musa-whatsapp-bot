@@ -451,17 +451,73 @@ app.post('/api/business/:id/disconnect', async (req, res) => {
   }
 });
 
+// Permanent remove / logout (2026-12-10, Part 2, Zaib): disconnects
+// the number, wipes its login and deletes it from accounts[], so it
+// never shows in /status or the admin overview again. The number can
+// be linked again later with a fresh pairing code. Unlike the
+// temporary Disconnect above, this ALSO auto-releases the number's
+// pool claim (when it has one): a permanently removed number must not
+// stay claimed-but-dead forever. A number that was never claimed is
+// untouched — a release failure is ignored, never an error. Both
+// remove routes never throw on a missing account: removeAccount is a
+// safe no-op there, and the response still carries ok + the phone +
+// the current accounts.
+async function handleAccountRemove(req, res) {
+  const id = businessId(req);
+  const phone = normalizePhone(req.params.phone || '');
+  try {
+    const removed = await whatsapp.removeAccount(id, phone || undefined);
+    const business = store.getBusiness(id);
+    // Auto-release the pool claim for the removed number only, when
+    // THIS business claimed it. Never an error when unclaimed.
+    try {
+      const pool = numberPool.loadPool();
+      const entry = (pool.numbers || []).find((n) => n.phone === removed);
+      if (entry && entry.status === 'claimed' && entry.claimedBy === id) {
+        const result = numberPool.releaseNumber(pool, business, removed);
+        if (result.ok) {
+          numberPool.savePool(pool);
+          store.saveBusiness(business);
+        }
+      }
+    } catch (_) {}
+    const after = store.getBusiness(id);
+    res.json({ ok: true, phone: removed || phone || null, accounts: whatsapp.accountsStatus(after) });
+  } catch (e) {
+    console.error('Remove account error:', (e && e.message) || e);
+    let accounts = [];
+    try { accounts = whatsapp.accountsStatus(store.getBusiness(id)); } catch (_) {}
+    res.json({ ok: true, phone: phone || null, accounts });
+  }
+}
+
+app.post('/api/business/:id/accounts/:phone/remove', handleAccountRemove);
+
+// Admin remove: same permanent removal, token-gated with adminTokenOk
+// (missing/wrong token gets a plain 404, never a hint) like every
+// other /api/admin/* route.
+app.post('/api/admin/business/:id/accounts/:phone/remove', (req, res, next) => {
+  if (!adminTokenOk(req)) return res.status(404).json({ error: 'Not found' });
+  return handleAccountRemove(req, res, next);
+});
+
 // --- 2 + 4. Business settings: prompt, name, lead email, lead WhatsApp ---
 // One endpoint, partial updates — the dashboard calls it once for the prompt
 // section and once for the notification section.
 app.post('/api/business/:id/settings', (req, res) => {
   const id = businessId(req);
   const business = store.getBusiness(id);
-  const { name, prompt, leadEmail, leadWhatsapp } = req.body || {};
+  const { name, prompt, leadEmail, leadWhatsapp, replyDelaySeconds } = req.body || {};
   if (name !== undefined) business.name = String(name);
   if (prompt !== undefined) business.prompt = String(prompt);
   if (leadEmail !== undefined) business.leadEmail = String(leadEmail).trim();
   if (leadWhatsapp !== undefined) business.leadWhatsapp = String(leadWhatsapp).replace(/\s/g, '');
+  // Reply delay (2026-12-10, Zaib): seconds the brain waits after a
+  // customer's message before replying, 0–600. Non-numbers are
+  // ignored; out-of-range numbers are clamped, never an error.
+  if (replyDelaySeconds !== undefined && typeof replyDelaySeconds === 'number') {
+    business.replyDelaySeconds = whatsapp.normalizeReplyDelay(replyDelaySeconds);
+  }
   store.saveBusiness(business);
   res.json({ business: activity.publicBusiness(business) });
 });
@@ -583,6 +639,7 @@ app.get('/api/business/:id/brain', (req, res) => {
     brainSummary: business.brainSummary || null,
     aiConnected: ai.isAiConfigured(),
     prompt: business.prompt || '',
+    replyDelaySeconds: typeof business.replyDelaySeconds === 'number' ? business.replyDelaySeconds : 0,
   });
 });
 
@@ -810,7 +867,7 @@ app.post('/api/business/:id/leads', (req, res) => {
 app.post('/api/business/:id/leads/:leadId/confirm', async (req, res) => {
   const id = businessId(req);
   const business = store.getBusiness(id);
-  const result = await leads.confirmLead(business, req.params.leadId, (bid, jid, text) => whatsapp.sendText(bid, jid, text));
+  const result = await leads.confirmLead(business, req.params.leadId, (bid, jid, text) => whatsapp.sendTextViaAny(bid, jid, text));
   if (result.error) return res.status(404).json({ error: result.error });
   res.json(result);
 });
@@ -821,14 +878,68 @@ app.post('/api/business/:id/leads/:leadId/confirm', async (req, res) => {
 // the campaign. No admin panel, no premium, no ads, no login —
 // Business ID only, like the rest of the board.
 // SAFETY: bulk sending can get a number flagged by WhatsApp, so sends
-// are paced 8–15 seconds apart (random), the owner must confirm
-// consent, and nothing ever starts on its own. There is NO cap on how
-// many numbers a campaign can carry (Zaib, 2026-11-21 — unlimited).
+// are paced 8–15 seconds apart (random) by default — or the exact gap
+// the owner picks (5 seconds to 60 minutes, seconds or minutes) — the
+// owner must confirm consent, and nothing ever starts on its own.
+// There is NO cap on how many numbers a campaign can carry (Zaib,
+// 2026-11-21 — unlimited).
 // Draft campaigns send NOTHING:
 // they are created instantly as wa.me prefilled links, and the owner
 // opens each one on their phone and presses send when they want.
 function getCampaign(business, campaignId) {
   return (business.campaigns || []).find((c) => c.id === campaignId) || null;
+}
+
+// Campaign sender resolution (2026-12-10, Zaib): which linked numbers
+// a campaign may send from, intersected with the ones live right now.
+// 'primary' -> [primary]; 'all' -> every stored-linked number, in
+// accounts[] order; a specific phone -> [that phone]. The first entry
+// is the chosen sender when live; the rest are the fallback, in order
+// — the same fallback philosophy as lead alerts.
+function liveCampaignSenders(business, campaign) {
+  const candidates = bulk.senderCandidates(whatsapp.ensureAccounts(business), campaign && campaign.sendFrom);
+  const live = new Set(whatsapp.liveSenderPhones(business && business.id));
+  return candidates.filter((p) => live.has(p));
+}
+
+// Validate the sender + gap settings shared by campaign create and the
+// settings endpoint. sendFrom: 'primary' (default), 'all', or a phone
+// that is one of the business's accounts. gapValue + gapUnit convert to
+// canonical gapSeconds (null = the 8–15s random pacing). `current` is
+// the campaign being edited (settings) or null (create): fields the
+// body does not carry keep their current value, and a gapValue sent as
+// an empty string CLEARS the custom gap back to the default pacing.
+// Returns { sendFrom, gapSeconds, gapUnit } or { error }.
+function parseCampaignSettings(business, body, current) {
+  const b = body || {};
+  let sendFrom = (current && current.sendFrom) || 'primary';
+  if (b.sendFrom !== undefined && b.sendFrom !== null && String(b.sendFrom).trim() !== '') {
+    const sf = String(b.sendFrom).trim();
+    if (sf === 'primary' || sf === 'all') {
+      sendFrom = sf;
+    } else {
+      const digits = sf.replace(/\D/g, '');
+      const accounts = whatsapp.ensureAccounts(business);
+      if (!digits || !accounts.some((a) => a.phone === digits)) {
+        return { error: 'Send from must be the primary number, all linked numbers, or one of your linked numbers' };
+      }
+      sendFrom = digits;
+    }
+  }
+  let gapSeconds = (current && typeof current.gapSeconds === 'number') ? current.gapSeconds : null;
+  let gapUnit = (current && current.gapUnit) || 'seconds';
+  if (b && Object.prototype.hasOwnProperty.call(b, 'gapValue')) {
+    gapUnit = b.gapUnit === 'minutes' ? 'minutes' : 'seconds';
+    const parsed = bulk.parseGap(b.gapValue, gapUnit);
+    if (parsed.error) return { error: parsed.error };
+    gapSeconds = parsed.seconds;
+  } else if (b && Object.prototype.hasOwnProperty.call(b, 'gapSeconds')) {
+    const parsed = bulk.parseGap(b.gapSeconds, 'seconds');
+    if (parsed.error) return { error: parsed.error };
+    gapSeconds = parsed.seconds;
+    gapUnit = 'seconds';
+  }
+  return { sendFrom, gapSeconds, gapUnit };
 }
 
 // Send campaigns run one by one through the linked session. Runs in the
@@ -867,16 +978,22 @@ async function runCampaign(businessId, campaignId) {
       }
     }
     let first = true;
+    let roundRobin = 0; // per-run index for sendFrom 'all'
     for (;;) {
       let business = store.getBusiness(businessId);
       let campaign = getCampaign(business, campaignId);
       if (!campaign || campaign.type !== 'send' || campaign.status !== 'running') return;
       let n = campaign.numbers.find((x) => x.status === 'pending');
       if (!n) break;
-      // Pacing: 8–15 random seconds BETWEEN sends (never back-to-back).
-      // The first number goes out immediately.
+      // Pacing: the campaign's own gap when set (exactly gapSeconds
+      // between sends), else the 8–15 random seconds. The first number
+      // goes out immediately. waitPaced sleeps in 1s slices, so Stop
+      // still takes effect within ~1s even on a 60-minute gap.
       if (!first) {
-        if (!(await waitPaced(8 + Math.floor(Math.random() * 8)))) return;
+        const gap = (typeof campaign.gapSeconds === 'number' && campaign.gapSeconds > 0)
+          ? campaign.gapSeconds
+          : (8 + Math.floor(Math.random() * 8));
+        if (!(await waitPaced(gap))) return;
         // Re-read after the wait: a Stop may have landed mid-wait, and
         // the send below must not go out after a stop.
         business = store.getBusiness(businessId);
@@ -886,14 +1003,36 @@ async function runCampaign(businessId, campaignId) {
         if (!n) break;
       }
       first = false;
+      // Sender for THIS number: the campaign's candidates intersected
+      // with the numbers live right now. 'all' rotates round-robin
+      // across the live list; primary/specific uses that phone when
+      // live, else the first other live sender in accounts[] order.
+      // NO live sender: mark this number failed ('WhatsApp not
+      // linked') and STOP the run — never spin on a dead link. The
+      // campaign is paused, so Continue resumes it once a number
+      // links again.
+      const liveSenders = liveCampaignSenders(business, campaign);
+      if (!liveSenders.length) {
+        n.status = 'failed';
+        n.error = 'WhatsApp not linked';
+        campaign.sentCount = campaign.numbers.filter((x) => x.status === 'sent').length;
+        campaign.failedCount = campaign.numbers.filter((x) => x.status === 'failed').length;
+        campaign.status = 'paused';
+        store.saveBusiness(business);
+        return;
+      }
+      const via = campaign.sendFrom === 'all'
+        ? liveSenders[roundRobin++ % liveSenders.length]
+        : liveSenders[0];
       try {
-        const session = whatsapp.getSession(businessId);
-        if (!session.sock || (business.linked !== true && session.status !== 'linked')) {
+        const session = whatsapp.getSession(businessId, via);
+        if (!session.sock || !whatsapp.isLiveLinked(businessId, via)) {
           throw new Error('WhatsApp got disconnected');
         }
         await bulk.sendBulkMessage(session.sock, n.phone.replace(/\D/g, '') + '@s.whatsapp.net', bulkMedia, bulkBuffer, campaign.message);
         n.status = 'sent';
         n.error = '';
+        n.sentVia = via;
         // Lifetime counter for the admin dashboard (saved on disk).
         stats.inc('campaignMessages');
       } catch (e) {
@@ -941,12 +1080,20 @@ app.post('/api/business/:id/campaigns', (req, res) => {
     if (!item) return res.status(400).json({ error: 'Attachment not found — upload the picture, video or voice note first' });
     mediaId = item.id; mediaKind = item.kind; mediaName = item.originalName || item.filename;
   }
+  // Sender + gap (2026-12-10, Zaib): which number(s) send, and how
+  // long to wait between sends. Defaults keep the old behaviour:
+  // primary number, 8–15s random pacing.
+  const settings = parseCampaignSettings(business, b, null);
+  if (settings.error) return res.status(400).json({ error: settings.error });
   business.campaigns = business.campaigns || [];
   const campaign = {
     id: 'cmp_' + Date.now(),
     type,
     message,
     mediaId, mediaKind, mediaName,
+    sendFrom: settings.sendFrom,
+    gapSeconds: settings.gapSeconds,
+    gapUnit: settings.gapUnit,
     numbers: parsed.valid.map((v) => ({ phone: v.phone, status: type === 'draft' ? 'draft' : 'pending', error: '' })),
     status: type === 'draft' ? 'draft' : 'ready',
     createdAt: new Date().toISOString(),
@@ -970,8 +1117,13 @@ app.post('/api/business/:id/campaigns/:campaignId/start', (req, res) => {
   if (!campaign) return res.status(404).json({ error: 'Campaign not found' });
   if (campaign.status === 'running') return res.status(400).json({ error: 'Campaign is already running' });
   if (campaign.status === 'done') return res.status(400).json({ error: 'Campaign is already finished' });
-  const session = whatsapp.getSession(id);
-  if (!whatsapp.isLiveLinked(id)) return res.status(400).json({ error: 'WhatsApp not linked — link it on the Connect page first' });
+  // At least one of the campaign's chosen senders must be live right
+  // now — the primary for 'primary', any linked number for 'all', or
+  // that number for a specific phone. A stored-linked flag alone does
+  // not count (it survives restarts and dead sockets).
+  if (!liveCampaignSenders(business, campaign).length) {
+    return res.status(400).json({ error: 'WhatsApp not linked — link it on the Connect page first' });
+  }
   // Draft → send conversion happens ONLY after the linked check passes,
   // so a failed start never changes a saved draft.
   if (campaign.type === 'draft') {
@@ -980,9 +1132,32 @@ app.post('/api/business/:id/campaigns/:campaignId/start', (req, res) => {
   }
   campaign.status = 'running';
   store.saveBusiness(business);
-  // Fire and forget — the runner paces sends 8–15s apart and records each result.
+  // Fire and forget — the runner paces sends (8–15s by default, or the
+  // campaign's own gap) and records each result.
   runCampaign(id, campaign.id);
   res.json({ status: 'running', campaign });
+});
+
+// Change a campaign's sender + gap while it is ready, paused or a
+// draft. A running or finished campaign cannot change mid-flight —
+// stop it first. Same validation as create; fields the body does not
+// carry keep their current value, and an empty gap clears the custom
+// gap back to the 8–15s default pacing.
+app.post('/api/business/:id/campaigns/:campaignId/settings', (req, res) => {
+  const id = businessId(req);
+  const business = store.getBusiness(id);
+  const campaign = getCampaign(business, req.params.campaignId);
+  if (!campaign) return res.status(404).json({ error: 'Campaign not found' });
+  if (!['ready', 'paused', 'draft'].includes(campaign.status)) {
+    return res.status(400).json({ error: 'Campaign settings can only be changed while it is ready, paused or a draft — stop a running campaign first' });
+  }
+  const parsed = parseCampaignSettings(business, req.body || {}, campaign);
+  if (parsed.error) return res.status(400).json({ error: parsed.error });
+  campaign.sendFrom = parsed.sendFrom;
+  campaign.gapSeconds = parsed.gapSeconds;
+  campaign.gapUnit = parsed.gapUnit;
+  store.saveBusiness(business);
+  res.json({ campaign });
 });
 
 // Stop a running campaign URGENTLY: the runner checks the status every
@@ -1029,9 +1204,15 @@ app.post('/api/business/:id/campaigns/:campaignId/send-one', async (req, res) =>
   if (!phone) return res.status(400).json({ error: 'phone is required' });
   const n = campaign.numbers.find((x) => x.phone === phone);
   if (!n) return res.status(404).json({ error: 'Number is not in this campaign' });
-  const session = whatsapp.getSession(id);
-  if (!whatsapp.isLiveLinked(id)) return res.status(400).json({ error: 'WhatsApp not linked — link it on the Connect page first' });
+  // Send from the campaign's chosen sender (primary / all / specific),
+  // resolved to a number that is live right now — same resolution as
+  // the runner, so a draft's "Send now" never uses a dead socket.
+  const liveSenders = liveCampaignSenders(business, campaign);
+  if (!liveSenders.length) return res.status(400).json({ error: 'WhatsApp not linked — link it on the Connect page first' });
+  const via = liveSenders[0];
   try {
+    const session = whatsapp.getSession(id, via);
+    if (!session.sock || !whatsapp.isLiveLinked(id, via)) throw new Error('WhatsApp not linked');
     // The campaign's attachment (if any) rides along, same as the runner.
     const media = campaign.mediaId ? (business.media || []).find((m) => m.id === campaign.mediaId) : null;
     let buffer = null;
@@ -1042,6 +1223,7 @@ app.post('/api/business/:id/campaigns/:campaignId/send-one', async (req, res) =>
     await bulk.sendBulkMessage(session.sock, n.phone.replace(/\D/g, '') + '@s.whatsapp.net', media, buffer, campaign.message);
     n.status = 'sent';
     n.error = '';
+    n.sentVia = via;
   } catch (e) {
     n.status = 'failed';
     n.error = String((e && e.message) || e).slice(0, 120);
