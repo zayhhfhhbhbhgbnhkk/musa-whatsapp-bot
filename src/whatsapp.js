@@ -1431,6 +1431,26 @@ async function handleIncoming(businessId, phone, sock, msg) {
       console.log('Learned phone number for LID', fromJid.split('@')[0], '-> replies will go to the phone-number chat from now on');
     }
   }
+  // Defensive LID learning from the message envelope (2026-12-11):
+  // Baileys 6.7.24 has NO remoteJidAlt and NO signalRepository
+  // lid-mapping store (verified by grep of the installed lib), so
+  // there is normally nothing to learn here — a message from the
+  // business's own alert number carries no PN at all. But if a
+  // future Baileys ever delivers msg.key.participantAlt /
+  // msg.key.remoteJidAlt carrying the phone-number JID, record it.
+  // Harmless when the fields never exist (the 6.7.24 case).
+  if (isLid && !(business.lidToPhone && business.lidToPhone[fromJid.split('@')[0]])) {
+    const altRaw = (msg.key && (msg.key.participantAlt || msg.key.remoteJidAlt)) || '';
+    const altPhone = (typeof altRaw === 'string' && altRaw.endsWith('@s.whatsapp.net'))
+      ? altRaw.split('@')[0].replace(/\D/g, '')
+      : '';
+    if (altPhone && altPhone.length >= 10 && altPhone.length <= 15) {
+      business.lidToPhone = business.lidToPhone || {};
+      business.lidToPhone[fromJid.split('@')[0]] = altPhone;
+      try { store.saveBusiness(business); } catch (e) {}
+      console.log('Learned phone number for LID', fromJid.split('@')[0], 'from message envelope alt JID -> replies will go to the phone-number chat from now on');
+    }
+  }
   // Where the reply goes: the phone-number chat when the number is
   // known, otherwise the LID as before.
   const replyJid = replyJidFor(business, fromJid);
@@ -1762,6 +1782,23 @@ async function sendTextViaAny(businessId, jid, text, preferredPhone) {
     } catch (e) {
       lastError = e;
       console.error('Lead alert send failed via', phone, '— trying next linked number:', (e && e.message) || e);
+    }
+  }
+  // Every candidate failed on this addressing. Bad-request on the
+  // address itself (2026-12-11, Gondal): the server refuses a session
+  // fetch for that addressing while the alternate addressing holds a
+  // working session — retry ONCE with the alternate JID via the FIRST
+  // live-linked sender. No mapping means no alternate — rethrow the
+  // last error as before.
+  if (isBadRequestError(lastError)) {
+    const altJid = alternateJidFor(business, jid);
+    if (altJid) {
+      const via = ordered[0];
+      console.error('Lead alert bad-request on ' + jid + ' — trying alternate address ' + altJid + ' via ' + via);
+      const session = getSession(businessId, via);
+      const sent = await session.sock.sendMessage(altJid, { text });
+      console.log('Lead alert sent via ' + via + ' to ' + altJid);
+      return { phone: via, id: (sent && sent.key && sent.key.id) || null };
     }
   }
   throw lastError;

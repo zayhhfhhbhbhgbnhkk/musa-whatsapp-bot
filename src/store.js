@@ -59,6 +59,10 @@ function defaultBusiness(id) {
     // customer's message arrives before replying. 0 = current timing
     // (read pause + 15s typing + human delay). Max 600 = 10 minutes.
     replyDelaySeconds: 0,
+    // Global bulk gap (2026-12-11): seconds between bulk sends for
+    // this business. null = the 8–15s random pacing. Per-campaign gap
+    // control was removed — campaigns no longer carry their own gap.
+    bulkGapSeconds: null,
     createdAt: new Date().toISOString(),
   };
 }
@@ -89,7 +93,6 @@ function addLead(lead) {
   lead.id = lead.id || ('lead_' + Date.now());
   lead.createdAt = lead.createdAt || new Date().toISOString();
   lead.status = lead.status || 'new';
-  lead.forwardedEmail = !!lead.forwardedEmail;
   lead.forwardedWhatsapp = !!lead.forwardedWhatsapp;
   lead.forwardLog = lead.forwardLog || [];
   leads.push(lead);

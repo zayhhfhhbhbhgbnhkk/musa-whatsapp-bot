@@ -1,13 +1,13 @@
 // Lead capture + forwarding.
 // A lead is captured when a customer gives details (name / number / address / what they want),
 // or when the AI reply detects the customer is ready ("final", "book", "order", "chahiye", "confirm").
-// The lead is then sent to BOTH:
-//   1. the email the business owner provided, via Resend (free tier)
-//   2. the WhatsApp number the business owner provided, via their own linked WhatsApp session
+// The lead is then sent to the WhatsApp number the business owner
+// provided, via their own linked WhatsApp session (WhatsApp only —
+// there is no email alert path).
 //
 // Confirm flow (dashboard): a lead starts as "new". When the owner clicks
-// "Mark confirmed", confirmLead() forwards it to the saved email + WhatsApp
-// number and marks it "confirmed". If a key / session is missing, the lead
+// "Mark confirmed", confirmLead() forwards it to the saved WhatsApp
+// number and marks it "confirmed". If a session is missing, the lead
 // is still saved, status is still updated, and the reason is recorded in
 // lead.forwardLog so the dashboard can show exactly why it did not send.
 //
@@ -20,7 +20,6 @@
 // order and a website order produce the same short shape.
 'use strict';
 
-const { Resend } = require('resend');
 const store = require('./store');
 
 const LEAD_WORDS = /(final|book|order|confirm|chahiye|mujhe ye|address|mera naam|my name|deliver|done|karna hai)/i;
@@ -225,11 +224,14 @@ function parseLead(business, customerJid, text, opts) {
   const digits = (customerJid || '').replace(/@.*$/, '').replace(/\D/g, '');
   const customerText = customerOnlyText(raw);
   const typedNumber = extractPhoneNumber(customerText);
+  // A LID is never a phone number: with no typed number the lead
+  // carries NO number at all (customerNumber ''), never '+' + LID
+  // digits. The real number is used only when the customer typed it.
   let customerNumber = '+' + digits;
   let numberIsLid = false;
   if (isLid) {
     if (typedNumber) customerNumber = typedNumber;
-    else { customerNumber = '+' + digits; numberIsLid = true; }
+    else { customerNumber = ''; numberIsLid = true; }
   }
   const customerName = (opts && opts.displayName ? String(opts.displayName).trim() : '')
     || extractCustomerName(customerText);
@@ -246,7 +248,6 @@ function parseLead(business, customerJid, text, opts) {
     price: findAgreedPrice(raw),
     rawText: raw,
     status: 'new',
-    forwardedEmail: false,
     forwardedWhatsapp: false,
     forwardLog: [],
   };
@@ -286,7 +287,7 @@ function extractWebsiteType(wants) {
   return '';
 }
 
-// SHORT owner alert — the SAME text goes to email and WhatsApp. Only:
+// SHORT owner alert — the text goes to WhatsApp only. Only:
 // name, number, what they want, address (if given), agreed price, and
 // the email the customer typed (if any — WhatsApp profiles have no
 // email field, so it only appears when the customer wrote it).
@@ -310,24 +311,6 @@ function leadText(business, lead) {
   return lines.join('\n');
 }
 
-async function sendLeadEmail(business, lead) {
-  if (!business.leadEmail) return { skipped: true, reason: 'no leadEmail set — save one in Lead Notification Settings' };
-  const apiKey = process.env.RESEND_API_KEY;
-  if (!apiKey || apiKey === 'YOUR_RESEND_API_KEY_HERE') {
-    return { skipped: true, reason: 'RESEND_API_KEY not set — lead saved, email not sent' };
-  }
-  const resend = new Resend(apiKey);
-  const from = process.env.RESEND_FROM_EMAIL || 'onboarding@resend.dev';
-  const { error } = await resend.emails.send({
-    from,
-    to: business.leadEmail,
-    subject: `New lead — ${lead.businessName}: ${lead.customerNumber}`,
-    text: leadText(business, lead),
-  });
-  if (error) return { ok: false, error: String(error.message || error) };
-  return { ok: true };
-}
-
 // Sends the lead to the owner's WhatsApp number using the business's own linked session.
 // `sendFn` is whatsapp.sendText(businessId, jid, text) — passed in to avoid a circular import.
 async function sendLeadWhatsapp(business, lead, sendFn) {
@@ -338,13 +321,13 @@ async function sendLeadWhatsapp(business, lead, sendFn) {
   return { ok: true };
 }
 
+// WhatsApp only — there is no email alert path. The forward log has
+// only the whatsapp entry.
 async function forwardLead(business, lead, sendFn) {
   const log = [];
-  const email = await sendLeadEmail(business, lead).catch((e) => ({ ok: false, error: String(e.message || e) }));
   const wa = await sendLeadWhatsapp(business, lead, sendFn).catch((e) => ({ ok: false, error: String(e.message || e) }));
-  log.push({ channel: 'email', at: new Date().toISOString(), ...(email.ok ? { ok: true } : email.skipped ? { skipped: true, reason: email.reason } : { ok: false, error: email.error }) });
   log.push({ channel: 'whatsapp', at: new Date().toISOString(), ...(wa.ok ? { ok: true } : wa.skipped ? { skipped: true, reason: wa.reason } : { ok: false, error: wa.error }) });
-  return { email, whatsapp: wa, log, forwardedEmail: !!email.ok, forwardedWhatsapp: !!wa.ok };
+  return { whatsapp: wa, log, forwardedWhatsapp: !!wa.ok };
 }
 
 async function captureAndForward(business, customerJid, text, sendFn, opts) {
@@ -358,11 +341,16 @@ async function captureAndForward(business, customerJid, text, sendFn, opts) {
   // alerts in one day because every message re-captured the same lead.
   // If the same customer already has a lead from the last 6 hours with
   // the same wants + price (or the new one has no wants at all), the
-  // owner already knows — save nothing, send nothing.
+  // owner already knows — save nothing, send nothing. A LID lead is
+  // matched by rawJid, never by customerNumber: two different unmapped
+  // LID customers both carry an empty customerNumber and must never
+  // collide on it.
   const prev = (store.listLeads(business.id) || [])
-    .filter((l) => l.customerNumber === lead.customerNumber)
+    .filter((l) => lead.numberIsLid
+      ? (lead.rawJid && l.rawJid === lead.rawJid)
+      : (l.customerNumber === lead.customerNumber))
     .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0];
-  const prevForwarded = !!(prev && (prev.forwardedEmail || prev.forwardedWhatsapp));
+  const prevForwarded = !!(prev && prev.forwardedWhatsapp);
   if (prev && Date.now() - new Date(prev.createdAt).getTime() < 6 * 60 * 60 * 1000) {
     const sameDetails = prev.wants === lead.wants && prev.price === lead.price;
     if (prevForwarded && (!lead.wants || sameDetails)) {
@@ -385,11 +373,10 @@ async function captureAndForward(business, customerJid, text, sendFn, opts) {
       }
       const result = await forwardLead(business, updated, sendFn);
       store.updateLead(business.id, prev.id, {
-        forwardedEmail: result.forwardedEmail,
         forwardedWhatsapp: result.forwardedWhatsapp,
         forwardLog: result.log,
       });
-      return { lead: { ...updated, forwardedEmail: result.forwardedEmail, forwardedWhatsapp: result.forwardedWhatsapp, forwardLog: result.log }, email: result.email, whatsapp: result.whatsapp };
+      return { lead: { ...updated, forwardedWhatsapp: result.forwardedWhatsapp, forwardLog: result.log }, whatsapp: result.whatsapp };
     }
   }
   store.addLead(lead); // assigns id + createdAt on `lead` itself
@@ -398,26 +385,24 @@ async function captureAndForward(business, customerJid, text, sendFn, opts) {
   }
   const result = await forwardLead(business, lead, sendFn);
   store.updateLead(business.id, lead.id, {
-    forwardedEmail: result.forwardedEmail,
     forwardedWhatsapp: result.forwardedWhatsapp,
     forwardLog: result.log,
   });
-  return { lead: { ...lead, forwardedEmail: result.forwardedEmail, forwardedWhatsapp: result.forwardedWhatsapp, forwardLog: result.log }, email: result.email, whatsapp: result.whatsapp };
+  return { lead: { ...lead, forwardedWhatsapp: result.forwardedWhatsapp, forwardLog: result.log }, whatsapp: result.whatsapp };
 }
 
 // Dashboard confirm: mark the lead confirmed and forward it now.
-// Never throws on a missing key / session — it records the reason instead.
+// Never throws on a missing session — it records the reason instead.
 async function confirmLead(business, leadId, sendFn) {
   const lead = store.getLead(business.id, leadId);
   if (!lead) return { error: 'lead not found' };
   const result = await forwardLead(business, lead, sendFn);
   const updated = store.updateLead(business.id, leadId, {
     status: 'confirmed',
-    forwardedEmail: result.forwardedEmail,
     forwardedWhatsapp: result.forwardedWhatsapp,
     forwardLog: result.log,
   });
-  return { lead: updated, email: result.email, whatsapp: result.whatsapp };
+  return { lead: updated, whatsapp: result.whatsapp };
 }
 
-module.exports = { looksLikeLead, parseLead, captureAndForward, confirmLead, forwardLead, sendLeadEmail, sendLeadWhatsapp, findAgreedPrice, extractWants, extractCustomerName, extractAddress, extractPhoneNumber, extractEmail, customerOnlyText, leadText, detectBusinessCategory, extractWebsiteType };
+module.exports = { looksLikeLead, parseLead, captureAndForward, confirmLead, forwardLead, sendLeadWhatsapp, findAgreedPrice, extractWants, extractCustomerName, extractAddress, extractPhoneNumber, extractEmail, customerOnlyText, leadText, detectBusinessCategory, extractWebsiteType };

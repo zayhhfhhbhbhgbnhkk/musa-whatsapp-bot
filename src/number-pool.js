@@ -133,6 +133,37 @@ function claimNumber(pool, business, phone) {
   return { ok: true, phone: normalized };
 }
 
+// Claim up to `count` pool numbers for a business, in pool order.
+// Pure function, no I/O — the caller saves the pool and the business
+// afterwards. Claims reuse claimNumber, so the exclusivity rules are
+// identical to a single claim. Returns { ok, claimed: [phones],
+// requested, available: <remaining available count> }. count <= 0 or
+// non-integer is { ok: false, error }. When fewer than requested are
+// available, what exists is claimed and the result still says ok: true
+// — claimed.length < requested shows the shortfall.
+// heldPhones (optional, 2026-12-11): digit strings of numbers held by
+// ANY business as an account/phone/claim — a pool entry can sit
+// status='available' while already linked as an account (e.g.
+// 923217826199, linked without a pool claim). Held numbers are never
+// claimed and never counted as available; without the set the caller
+// gets the raw pool-status count.
+function claimNumbers(pool, business, count, heldPhones) {
+  if (!Number.isInteger(count) || count <= 0) {
+    return { ok: false, error: 'count must be a positive whole number' };
+  }
+  const held = new Set((heldPhones || []).map((v) => String(v || '').replace(/\D/g, '')).filter(Boolean));
+  const isHeld = (phone) => held.has(String(phone || '').replace(/\D/g, ''));
+  const claimed = [];
+  for (const entry of (pool.numbers || [])) {
+    if (claimed.length >= count) break;
+    if (!entry || entry.status !== 'available' || isHeld(entry.phone)) continue;
+    const result = claimNumber(pool, business, entry.phone);
+    if (result.ok) claimed.push(result.phone);
+  }
+  const available = (pool.numbers || []).filter((n) => n.status === 'available' && !isHeld(n.phone)).length;
+  return { ok: true, claimed, requested: count, available };
+}
+
 // Release a number back to the pool. Pure function, no I/O — the
 // caller saves the pool and the business afterwards. Only the business
 // that claimed the number can release it, and only a claimed number
@@ -242,4 +273,4 @@ function totalNumbersUploaded(pool) {
   return total;
 }
 
-module.exports = { POOL_FILE, loadPool, savePool, normalizePoolPhone, addNumbersToPool, claimNumber, releaseNumber, recordPoolUpload, totalNumbersUploaded, seedPoolHistoryIfMissing, POOL_HISTORY_MAX, EXCLUSIVE_TAKE, ONE_PER_ACCOUNT };
+module.exports = { POOL_FILE, loadPool, savePool, normalizePoolPhone, addNumbersToPool, claimNumber, claimNumbers, releaseNumber, recordPoolUpload, totalNumbersUploaded, seedPoolHistoryIfMissing, POOL_HISTORY_MAX, EXCLUSIVE_TAKE, ONE_PER_ACCOUNT };
