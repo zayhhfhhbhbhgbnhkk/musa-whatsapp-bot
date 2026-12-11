@@ -38,6 +38,24 @@ const bulk = require('./src/bulk');
 const { execFile } = require('child_process');
 const os = require('os');
 
+// CRASH GUARD (2026-12-11, live incident 2026-12-10 22:01:25 PKT):
+// Baileys retries a failed decrypt in a fire-and-forget promise
+// (messages-recv sendRetryRequest -> requestPlaceholderResend ->
+// relayMessage -> assertSessions). When WhatsApp answers that with
+// 400 bad-request, the rejection is unhandled and Node exits — the
+// whole bot dies for every customer. A Baileys send/retry rejection
+// must never kill the process: log it and keep running. Anything
+// that is NOT a Baileys send/retry error still exits, so an unknown
+// bug fails loud instead of hiding.
+process.on('unhandledRejection', (reason) => {
+  if (whatsapp.isBaileysSendRetryError(reason)) {
+    console.error('Baileys send/retry error (kept alive):', (reason && reason.message) || reason);
+    return;
+  }
+  console.error('Unhandled rejection (not a Baileys send/retry error) — exiting:', (reason && reason.message) || reason);
+  process.exit(1);
+});
+
 const app = express();
 const PORT = process.env.PORT || 3000;
 const UPLOAD_ROOT = path.join(store.DATA_DIR, 'uploads');
