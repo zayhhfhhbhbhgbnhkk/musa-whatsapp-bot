@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
 <title>Musa WhatsApp Bot Platform — Settings</title>
-<link rel="stylesheet" href="/style.css?v=20261212">
+<link rel="stylesheet" href="/style.css?v=20261213">
 </head>
 <body>
 <header class="topbar">
@@ -69,12 +69,16 @@
 
     <section class="card" id="doNotReplyCard">
       <h2>Do not reply</h2>
-      <p class="muted">Messages from these numbers get no reply on that number — your own numbers, for example. Set separately for each linked account below.</p>
-      <div id="doNotReplyAccounts"><p class="muted empty-note">Loading linked accounts…</p></div>
+      <p class="muted">One list for the whole business — messages from these numbers get no reply on any linked account, whichever number the message arrives on. Add as many numbers as you want; you never pick an account for a block.</p>
+      <div class="gap-row">
+        <input id="doNotReplyAddInput" inputmode="tel" autocomplete="off" placeholder="Phone number not to reply to" aria-label="Number not to reply to">
+        <button id="doNotReplyAddBtn" type="button" class="small secondary">Add</button>
+      </div>
+      <div id="doNotReplyList"><p class="muted empty-note">No numbers listed — the bot replies to everyone.</p></div>
     </section>
   </div>
 
-  <!-- Fixed action bar: Save is always on screen. -->
+  <!-- Sticky action bar: Save rides above the bottom nav while scrolling. -->
   <div class="action-bar"><button id="settingsSaveBtn" onclick="saveSettings()">Save settings</button></div>
 
   <nav class="bottom-nav" aria-label="Pages">
@@ -86,6 +90,6 @@
 </main>
 
 <div id="toast"></div>
-<script src="/app.js?v=20261212"></script>
+<script src="/app.js?v=20261213"></script>
 </body>
 </html>

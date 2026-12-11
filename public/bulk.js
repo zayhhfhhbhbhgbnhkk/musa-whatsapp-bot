@@ -1,4 +1,11 @@
 // Bulk Messages — 4-step wizard (Campaigns v2, 2026-12-12).
+// FOUR PAGES, ONE FILE (2026-12-12, Worker A restructure): bulk.html
+// is the landing (campaign-type cards + My campaigns list + campaign
+// detail + Make drafts); bulk-manual.html / bulk-pool.html /
+// bulk-leads.html each carry one fixed-source wizard. The page is
+// detected from <body data-bulk-page="..."> and only the elements
+// present on that page are initialised — every lookup below is
+// guarded, so a missing element is a no-op, never an error.
 // Step 1 Source: Manual numbers / Pool numbers / Leads campaign.
 // Step 3 Timer + Sender: per-campaign gap (Settings default when
 // blank) and ONE linked sender number — the old round-robin option
@@ -31,7 +38,8 @@ let bulkMediaKind = null;
 let bulkMediaName = null;
 let bulkMediaUrl = null;
 // Campaigns v2 state.
-let bulkSource = 'manual'; // 'manual' | 'pool' | 'leads'
+let bulkPage = 'landing'; // 'landing' | 'manual' | 'pool' | 'leads'
+let bulkSource = 'manual'; // 'manual' | 'pool' | 'leads' — fixed per campaign page
 let bulkPoolPhones = []; // claimed numbers from /pool/claim
 let bulkCampaignLeads = []; // available leads from /campaign-leads
 let bulkSelectedLeadIds = new Set();
@@ -58,6 +66,10 @@ async function populateBulkSendFrom() {
     const current = sel.value;
     sel.innerHTML = bulkSendFromOptions(current);
     applySenderGate();
+    // Hide the "Link WhatsApp" hint once any number is linked — the
+    // same condition the status badge uses (any linked account).
+    const hint = document.getElementById('linkHint');
+    if (hint) hint.style.display = bulkSenderAccounts.length ? 'none' : '';
   } catch (e) { /* Business ID not entered yet — dropdown stays as it was */ }
 }
 
@@ -150,12 +162,9 @@ function waLinkClient(phone, message) {
 // --- Campaigns v2: source picker (step 1) -------------------------------
 function setBulkSource(src) {
   bulkSource = (src === 'pool' || src === 'leads') ? src : 'manual';
-  const m = document.getElementById('bulkSourceManual');
-  const p = document.getElementById('bulkSourcePool');
-  const l = document.getElementById('bulkSourceLeads');
-  if (m) m.classList.toggle('is-active', bulkSource === 'manual');
-  if (p) p.classList.toggle('is-active', bulkSource === 'pool');
-  if (l) l.classList.toggle('is-active', bulkSource === 'leads');
+  // (2026-12-13: the seg-row buttons bulkSourceManual/Pool/Leads are
+  // gone — each campaign page fixes its own source, so there is no
+  // button to highlight any more.)
   const pm = document.getElementById('sourcePanelManual');
   const pp = document.getElementById('sourcePanelPool');
   const pl = document.getElementById('sourcePanelLeads');
@@ -365,10 +374,10 @@ function bulkGapBody() {
 // new campaigns; saved drafts still start from My campaigns.)
 
 // --- Wizard navigation ------------------------------------------------------
-// ONE fixed action bar (in bulk.html) holds Back / Next / Start Campaign
-// for every step. It is flex: none at the bottom of the 100dvh shell,
-// so it can never be pushed off screen — long step content scrolls
-// inside the step instead. This bar is updated on every step change.
+// ONE action bar per campaign page holds Back / Next / Start Campaign
+// for every step, in normal document flow at the end of the wizard —
+// never fixed, and the page scrolls normally. This bar is updated on
+// every step change.
 function updateWizardBar() {
   const back = document.getElementById('wizardBackBtn');
   const next = document.getElementById('wizardNextBtn');
@@ -454,8 +463,21 @@ function showView(which) {
   if (which !== 'makedrafts') makeDraftsDisarm();
   if (which === 'campaigns') loadBulkCampaigns();
 }
-function showBulkWizard() { showView('wizard'); populateBulkSendFrom(); loadSettingsGap(); }
-function showBulkCampaigns() { showView('campaigns'); }
+function showBulkWizard() {
+  // On the landing there is no wizard — the three campaign cards are
+  // the way in. On a campaign page the wizard is already showing.
+  if (!document.getElementById('wizardView')) {
+    const types = document.getElementById('campaignTypes');
+    if (types) types.scrollIntoView();
+    return;
+  }
+  showView('wizard'); populateBulkSendFrom(); loadSettingsGap();
+}
+function showBulkCampaigns() {
+  // Campaign pages hold no list — they link back to the landing.
+  if (!document.getElementById('campaignsView')) { location.href = '/bulk.html'; return; }
+  showView('campaigns');
+}
 
 // --- Make drafts: AUTO-ADVANCE, one chat at a time, NO per-chat buttons
 // What a WhatsApp draft is: the message typed in the chat, NOT sent —
@@ -658,6 +680,9 @@ function makeDraftsOnVisible() {
 // app, instead of restoring it). The in-memory walkthrough is gone,
 // so rebuild it from the saved step and carry on with the next chat.
 async function makeDraftsResumeAfterReload() {
+  // The walkthrough lives on the landing page only — a campaign-page
+  // tab must never open a chat by itself.
+  if (!document.getElementById('makeDraftsView')) return;
   const stored = makeDraftsLoadStored();
   if (!stored || !stored.armed) return;
   const awayMs = stored.leftAt ? Date.now() - stored.leftAt : 0;
@@ -948,11 +973,14 @@ function renderCampaignDetail(c) {
     + (rows || '<p class="muted empty-note">No recipients on this campaign.</p>')
     + (c.status === 'running' ? `<button class="small danger" onclick="stopBulkCampaign('${esc(c.id)}')">Stop</button>`
       : c.status === 'paused' ? `<button class="small" onclick="startExistingBulkCampaign('${esc(c.id)}')">Continue</button>`
-      : c.type === 'draft' ? `<button class="small" onclick="startExistingBulkCampaign('${esc(c.id)}')">Send all now</button>`
+      : c.type === 'draft' ? `<button class="small" onclick="startExistingBulkCampaign('${esc(c.id)}')">Send all now</button> <button class="small secondary" onclick="startMakeDrafts('${esc(c.id)}')">Make drafts</button>`
       : c.type === 'send' && c.status === 'ready' ? `<button class="small" onclick="startExistingBulkCampaign('${esc(c.id)}')">Start now</button>` : '');
 }
 
 async function loadBulkCampaigns() {
+  // Campaign pages hold no list — skip the fetch (and the polling)
+  // there entirely.
+  if (!document.getElementById('bulkCampaigns')) return;
   try {
     const d = await apiJson(api('/campaigns'));
     const list = d.campaigns || [];
@@ -1026,6 +1054,14 @@ async function sendBulkOne(campaignId, phone) {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+  // Which of the four Bulk pages is this? A campaign page fixes its
+  // source — the seg-row lives on no page now, each campaign page
+  // carries only its own source panel.
+  bulkPage = (document.body && document.body.dataset && document.body.dataset.bulkPage) || 'landing';
+  if (bulkPage === 'manual' || bulkPage === 'pool' || bulkPage === 'leads') {
+    bulkSource = bulkPage;
+    setBulkSource(bulkSource); // loads pool claims / campaign leads for that source
+  }
   // Shared wizard action bar: Back / Next live here (Start Campaign
   // keeps its own onclick in the HTML). Bar state follows the step.
   const backBtn = document.getElementById('wizardBackBtn');
@@ -1035,7 +1071,6 @@ document.addEventListener('DOMContentLoaded', () => {
   updateWizardBar();
   populateBulkSendFrom();
   loadSettingsGap();
-  loadPoolClaimed();
   const senderSel = document.getElementById('bulkSendFrom');
   if (senderSel) senderSel.addEventListener('change', () => { applySenderGate(); if (bulkSource === 'leads') loadCampaignLeads(); });
   const leadsFile = document.getElementById('campaignLeadsFile');
@@ -1088,5 +1123,8 @@ document.addEventListener('DOMContentLoaded', () => {
       reader.readAsText(f);
     });
   }
-  loadBulkCampaigns();
+  // Landing: the campaigns list shows by default under the cards.
+  // Campaign pages hold no list — loadBulkCampaigns() no-ops there.
+  if (bulkPage === 'landing') showView('campaigns');
+  else loadBulkCampaigns();
 });

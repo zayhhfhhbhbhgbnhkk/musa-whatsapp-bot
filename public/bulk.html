@@ -5,9 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
 <title>Musa WhatsApp Bot Platform — Bulk Messages</title>
-<link rel="stylesheet" href="/style.css?v=20261212">
+<link rel="stylesheet" href="/style.css?v=20261213">
+<link rel="stylesheet" href="/bulk-pages.css?v=20261213">
 </head>
-<body>
+<body data-bulk-page="landing">
 <header class="topbar">
   <div class="topbar-inner">
     <button class="burger-btn" id="burgerBtn" type="button" aria-label="Menu" aria-controls="drawer" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
@@ -42,157 +43,33 @@
     <span id="linkHint"><a href="/connect.html">Link WhatsApp →</a></span>
   </div>
 
-  <!-- Get a number (2026-11-26, Zaib): admin-uploaded pool numbers
-       live ONLY here. Claiming only reserves the number — it is NOT
-       linking. Link a claimed number on the Connect page. -->
-  <section class="card">
-    <h2>Get a number</h2>
-    <p class="muted" style="margin:0 0 12px">Claiming only reserves a number — link it on the Connect page.</p>
-    <p>Available numbers: <b id="poolAvailableCount">…</b></p>
-    <div class="gap-row">
-      <label class="sr-only" for="poolClaimCount">How many numbers</label>
-      <input id="poolClaimCount" type="number" min="1" value="1" inputmode="numeric" aria-label="How many numbers">
-      <button id="poolClaimManyBtn" type="button" onclick="claimPoolMany()">Get numbers</button>
-    </div>
-    <p class="muted" id="poolNote"></p>
-    <h3 style="margin:14px 0 8px">Your claimed numbers</h3>
-    <div id="claimList"><p class="muted empty-note">No claimed numbers yet.</p></div>
-  </section>
-
-  <div id="wizardView" class="wizard">
-    <div class="steps-indicator" id="bulkSteps" aria-label="Campaign steps">
-      <div class="step current" data-n="1" data-step="1">Source</div>
-      <div class="step" data-n="2" data-step="2">Message</div>
-      <div class="step" data-n="3" data-step="3">Timer &amp; Sender</div>
-      <div class="step" data-n="4" data-step="4">Review</div>
-    </div>
-    <div class="wizard-progress"><span id="wizardProgress">Step 1 of 4</span><button class="secondary small" type="button" onclick="showBulkCampaigns()">My campaigns</button></div>
-
-    <section class="wizard-step active" id="step1">
-      <label>Source</label>
-      <div class="seg-row" role="group" aria-label="Campaign source">
-        <button type="button" class="seg-btn is-active" id="bulkSourceManual" onclick="setBulkSource('manual')">Manual numbers<small>Type or upload numbers</small></button>
-        <button type="button" class="seg-btn" id="bulkSourcePool" onclick="setBulkSource('pool')">Pool numbers<small>Your claimed numbers</small></button>
-        <button type="button" class="seg-btn" id="bulkSourceLeads" onclick="setBulkSource('leads')">Leads campaign<small>Each lead gets its own message</small></button>
-      </div>
-
-      <div class="source-panel" id="sourcePanelManual">
-        <label for="bulkNumbers">Numbers</label>
-        <textarea id="bulkNumbers" rows="4"></textarea>
-        <label class="file-btn" for="bulkFile">Choose a .txt or .csv file</label>
-        <input type="file" id="bulkFile" class="file-input-hidden" accept=".txt,.csv,text/plain,text/csv">
-        <button class="secondary" id="bulkParseBtn" type="button">Parse &amp; Preview</button>
-        <div id="bulkPreview" class="preview-box">No numbers parsed yet.</div>
-      </div>
-
-      <div class="source-panel" id="sourcePanelPool" style="display:none">
-        <label>Your claimed numbers</label>
-        <p class="muted">Use my claimed numbers — these are the numbers you claimed on the Get a number card above.</p>
-        <div id="poolSourceList"><p class="muted empty-note">Loading claimed numbers…</p></div>
-        <p class="muted" id="poolSourceHint"></p>
-      </div>
-
-      <div class="source-panel" id="sourcePanelLeads" style="display:none">
-        <label>Campaign leads</label>
-        <p class="muted">Tick the leads to message. Each lead gets its own message — there is no shared message for a leads campaign.</p>
-        <div class="gap-row" style="flex-wrap:wrap">
-          <button class="secondary small" type="button" onclick="importCampaignLeadsFromBoard()">Import from board</button>
-          <button class="secondary small" type="button" onclick="toggleLeadAddForm()">Add lead manually</button>
-          <label class="file-btn small" for="campaignLeadsFile" style="flex:1">Upload leads file</label>
-          <input type="file" id="campaignLeadsFile" class="file-input-hidden" accept=".json,application/json">
-        </div>
-        <div id="leadAddForm" style="display:none">
-          <label for="leadAddName">Name</label>
-          <input id="leadAddName" autocomplete="off">
-          <label for="leadAddPhone">Phone</label>
-          <input id="leadAddPhone" inputmode="tel" autocomplete="tel">
-          <label for="leadAddMessage">Message</label>
-          <textarea id="leadAddMessage" rows="3"></textarea>
-          <button class="secondary small" type="button" onclick="addCampaignLeadManual()">Add lead</button>
-        </div>
-        <div id="campaignLeadsList" style="margin-top:10px"><p class="muted empty-note">No campaign leads yet.</p></div>
-        <p class="muted" id="campaignLeadsHint"></p>
-      </div>
-    </section>
-
-    <section class="wizard-step" id="step2">
-      <div id="bulkSharedMessageWrap">
-        <label for="bulkMessage">Message</label>
-        <textarea id="bulkMessage" rows="4"></textarea>
-        <p class="char-count" id="bulkMsgCount">0 characters</p>
-        <!-- Attachment (2026-11-21, Zaib): one photo, video or voice note
-             may ride with the campaign — picture/video with the message
-             as caption, voice note first and the message after. -->
-        <label>Attach a photo, video or voice note (optional)</label>
-        <label class="file-btn" for="bulkMediaFile">Choose a photo, video or voice note</label>
-        <input type="file" id="bulkMediaFile" class="file-input-hidden" accept="image/*,video/*,audio/*">
-        <div id="bulkMediaPreview" class="file-pending" style="display:none">
-          <div class="file-pending-preview" id="bulkMediaThumb"></div>
-          <div class="file-pending-body">
-            <b id="bulkMediaName"></b>
-            <span class="muted" id="bulkMediaKind"></span>
-            <div class="file-pending-actions"><button class="secondary small" type="button" onclick="removeBulkMedia()">Remove</button></div>
-          </div>
-        </div>
-        <p class="muted">A picture or video goes with your message as its caption. A voice note goes first, then the message as text.</p>
-        <div class="chat-list" style="flex:none;max-height:32vh">
-          <div class="chat-msg brain"><b>Preview</b><p id="bulkMsgPreview">Your message will appear here.</p></div>
-        </div>
-      </div>
-      <div id="bulkLeadsMessageWrap" style="display:none">
-        <label>Per-lead messages</label>
-        <p class="muted">Each lead gets its own message — the message saved on that lead. There is no shared message for a leads campaign.</p>
-        <div id="bulkLeadsMessageList"><p class="muted empty-note">No leads selected yet.</p></div>
-      </div>
-    </section>
-
-    <section class="wizard-step" id="step3">
-      <label for="bulkGapValue">Timer — pause between messages</label>
-      <div class="gap-row">
-        <input id="bulkGapValue" type="number" min="5" max="3600" inputmode="decimal" placeholder="Empty = Settings default" aria-label="Pause between messages">
-        <select id="bulkGapUnit" aria-label="Seconds or minutes">
-          <option value="seconds">Seconds</option>
-          <option value="minutes">Minutes</option>
-        </select>
-      </div>
-      <p class="muted" id="bulkGapHint">Settings default: 8–15 seconds between messages.</p>
-      <!-- Sender (Campaigns v2): ONE linked number sends the campaign.
-           The old "all linked numbers (round-robin)" option is gone for
-           new campaigns — old campaigns keep rendering as before. -->
-      <label for="bulkSendFrom">Send from</label>
-      <select id="bulkSendFrom">
-        <option value="">Select a number</option>
-      </select>
-      <p class="muted" id="bulkSenderHint">Pick which of your linked WhatsApp numbers sends this campaign.</p>
-    </section>
-
-    <section class="wizard-step" id="step4">
-      <label>Review</label>
-      <div id="bulkReview" class="review-box"></div>
-      <label class="check-row">
-        <input type="checkbox" id="bulkSaveAsClients" checked>
-        <span>Save numbers as Clients</span>
-      </label>
-      <label class="check-row">
-        <input type="checkbox" id="bulkConsent">
-        <span>I confirm I have permission to contact these recipients.</span>
-      </label>
-      <p class="limit-note">Bulk sending can get your number flagged by WhatsApp.</p>
-    </section>
-
-    <!-- ONE fixed action bar for all steps — Back / Next / Start Campaign
-         are always on screen, however long the step content is. -->
-    <div class="action-bar" id="wizardBar">
-      <button class="secondary back" id="wizardBackBtn" type="button" style="display:none">Back</button>
-      <button id="wizardNextBtn" type="button">Next</button>
-      <button id="bulkStartBtn" type="button" onclick="startBulkCampaign()" style="display:none">Start Campaign</button>
-    </div>
+  <!-- Campaign types (2026-12-12, Worker A restructure): the old page
+       crammed the wizard under a big Get-a-number card and the wizard
+       got squeezed to near-zero height on phones. Each campaign type
+       now has its own page, opened in a new tab. The Get-a-number card
+       lives ONLY on the Pool numbers page. -->
+  <div class="bulk-type-grid" id="campaignTypes">
+    <a class="card bulk-type-card" href="/bulk-manual.html" target="_blank" rel="noopener">
+      <svg class="bulk-type-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+      <h2>Manual numbers</h2>
+      <p class="muted">Type or paste numbers, or upload a .txt or .csv file.</p>
+    </a>
+    <a class="card bulk-type-card" href="/bulk-pool.html" target="_blank" rel="noopener">
+      <svg class="bulk-type-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
+      <h2>Pool numbers</h2>
+      <p class="muted">Send to your claimed numbers from the pool.</p>
+    </a>
+    <a class="card bulk-type-card" href="/bulk-leads.html" target="_blank" rel="noopener">
+      <svg class="bulk-type-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+      <h2>Leads campaign</h2>
+      <p class="muted">Each lead gets its own message — import leads from the board, upload a file, or add them manually.</p>
+    </a>
   </div>
 
-  <div id="campaignsView" style="display:none">
+  <div id="campaignsView">
     <div class="wizard-progress"><span>My campaigns</span><a class="page-link secondary" href="/clients.html" style="margin-top:0;padding:10px 16px;min-height:44px">Clients</a></div>
     <div id="bulkCampaigns" class="list-scroll"></div>
-    <div class="action-bar"><button class="secondary" type="button" onclick="showBulkWizard()">New campaign</button></div>
+    <div class="action-bar"><a class="page-link" href="#campaignTypes">New campaign</a></div>
   </div>
 
   <div id="campaignDetailView" style="display:none">
@@ -228,7 +105,7 @@
 </main>
 
 <div id="toast"></div>
-<script src="/app.js?v=20261212"></script>
-<script src="/bulk.js?v=20261212"></script>
+<script src="/app.js?v=20261213"></script>
+<script src="/bulk.js?v=20261213"></script>
 </body>
 </html>

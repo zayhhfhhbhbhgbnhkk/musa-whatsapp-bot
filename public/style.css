@@ -1,42 +1,41 @@
 /* ==========================================================================
-   Musa WhatsApp Bot Platform — UI v4 (total white, 2026-11-22, Zaib)
+   Musa WhatsApp Bot Platform — UI v5 (total redesign, 2026-12-13)
    --------------------------------------------------------------------------
    One shared stylesheet for all pages. No login — Business ID only,
    everything starts empty, no dummy data, no ads.
-   TOTAL WHITE: every surface is white, depth comes from DARK BLUE 3D
-   shadows only — no green, no teal, no other colors anywhere (the one
-   exception is the green "Online" dot, which is part of the Brain
-   reference design, plus red/amber kept ONLY for danger + warning
-   states). Buttons are white 3D with dark-blue shadows; primary
-   actions are dark blue with white icons, like the Brain composer.
-   - Burger drawer replaces the bottom nav (one burger button, top-left).
-   - P1 UI CLARITY (2026-12-10, Zaib): every screen clean and front-facing
-     — muted small text darkened to a readable contrast, the drawer close
-     is a proper SVG X (never a text character), shared row styles live
-     here once instead of copy-pasted per page, and small-phone rules keep
-     the Brain composer + pairing-code boxes inside a 360px screen.
-     Buttons are SVG icons or plain text only — never emoji.
-   - FIXED ACTION BARS (2026-11-20, Zaib: buttons were falling off the
-     screen): every page is a 100dvh flex column — top bar (fixed),
-     scrollable middle (overflow-y: auto), and a fixed bottom action bar
-     (flex: none) holding the page's primary buttons. The bar is the last
-     flex child, so it can NEVER be pushed below the viewport; overflow
-     is absorbed by the middle area, never by clipping the buttons.
-   - 3D buttons: layered shadows + a ripple (water-type) effect on tap.
-   Palette: ink #0b1e3f · navy #0a2a6b · navy-deep #071d4d · navy-soft
-   #123a8f · navy tint #e8eefc · card #ffffff · muted #5a6b8a.
+
+   THE SHELL (the fix): NORMAL DOCUMENT SCROLLING on every page. The old
+   v4 shell was a no-document-scroll trap — body 100dvh flex column +
+   main flex column with overflow:hidden — so a tall card could squeeze
+   the rest of the page to zero height with no scroll path anywhere
+   (Bulk wizard, Dec 2026). v5 removes it globally:
+     body { display: block; height: auto; overflow: visible }
+     main { display: block; overflow: visible; padding-bottom clears
+            the fixed bottom nav }
+   The top bar is sticky; the bottom nav is fixed; the per-page action
+   bar is sticky just above the bottom nav. Content scrolls with the
+   document, so nothing can ever be squeezed or half-cut again. No page
+   may reintroduce a 100dvh-column / overflow-hidden shell.
+   THE ONE EXCEPTION is the Brain chat screen (body.brain-page), which
+   is a chat UI by design and keeps its own 100dvh flex shell — scoped
+   rules at the bottom of this file, so the exception cannot leak.
+
+   Palette: navy/white identity kept — ink #0b1e3f · navy #0a2a6b ·
+   navy-deep #071d4d · navy-soft #123a8f · navy tint #e8eefc. The page
+   background is now a very light blue-grey (#f2f4f9) so white cards
+   read clearly; depth comes from soft shadows, not 3D stacks. Buttons
+   are SVG icons or plain text only — never emoji. The green "Online"
+   dot stays (Brain reference); red/amber only for danger + warning.
    ========================================================================== */
 :root {
   --ink: #0b1e3f;
   --ink-soft: #22355c;
   --muted: #5a6b8a;
-  --muted-2: #66748f; /* P1 UI clarity (2026-12-10): was #8b98ad — ~3.0:1 on
-     white, too faint for 11–13px labels (bottom nav, step indicator,
-     timestamps). #66748f is ~4.7:1, readable at small sizes. */
-  --bg: #ffffff;
+  --muted-2: #66748f;
+  --bg: #f2f4f9;
   --card: #ffffff;
   --border: #dfe6f2;
-  --border-soft: #edf1f7;
+  --border-soft: #e9edf5;
   --navy: #0a2a6b;
   --navy-deep: #071d4d;
   --navy-soft: #123a8f;
@@ -50,39 +49,56 @@
   --amber-border: #f3d98b;
   --red: #dc2626;
   --red-tint: #fdecec;
-  --radius-card: 20px;
-  --radius-input: 14px;
-  --radius-btn: 999px; /* bubbly pill buttons (2026-11-21, Zaib — reference design) */
-  --shadow-card: 0 1px 2px rgba(10, 42, 107, .05), 0 8px 24px rgba(10, 42, 107, .08);
-  --shadow-3d: 0 3px 0 var(--navy-deep), 0 10px 18px rgba(10, 42, 107, .28);
-  --shadow-3d-white: 0 3px 0 #dbe4f5, 0 8px 16px rgba(10, 42, 107, .16);
+  --radius-card: 18px;
+  --radius-input: 12px;
+  --radius-btn: 999px;
+  --shadow-card: 0 1px 2px rgba(11, 30, 63, .04), 0 6px 20px rgba(11, 30, 63, .06);
+  --shadow-btn: 0 2px 0 var(--navy-deep), 0 6px 14px rgba(10, 42, 107, .22);
+  --shadow-btn-white: 0 1px 0 #dbe4f5, 0 4px 10px rgba(10, 42, 107, .12);
   --topbar-h: 56px;
+  --bottom-nav-h: 58px; /* icon 22 + label ~15 + paddings; action bar + main padding derive from it */
 }
 
 * { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; height: 100%; }
+html { -webkit-text-size-adjust: 100%; }
 body {
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   margin: 0;
-  background: #ffffff;
+  background: var(--bg);
   color: var(--ink);
   font-size: 16px;
   line-height: 1.55;
   -webkit-tap-highlight-color: transparent;
   -webkit-font-smoothing: antialiased;
-  height: 100%;
-  height: 100dvh;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
+  /* v5 shell: normal document flow, normal document scrolling. */
+  display: block;
+  height: auto;
+  overflow-x: clip;
+  overflow-y: visible;
 }
 img, video, audio { max-width: 100%; }
 a { color: var(--navy); }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 
-/* --- Top bar: ONE burger button + plain brand name ----------------------- */
+/* --- Page shell: normal document scroll ------------------------------------
+   main is a plain block. Its bottom padding clears the fixed bottom nav
+   (nav height + room for a sticky action bar), so the nav can never
+   cover content. Nothing inside main is a flex column with a fixed
+   height, so nothing can be squeezed to zero. */
+main {
+  display: block;
+  overflow: visible;
+  width: 100%; max-width: 720px; margin: 0 auto;
+  padding: 16px 16px calc(var(--bottom-nav-h) + 56px + env(safe-area-inset-bottom));
+}
+/* Old shell hooks, kept as plain blocks so any page still using them
+   (Bulk wizard, list pages) keeps working in document flow. */
+.scroll-area { display: block; overflow: visible; }
+.list-scroll { display: block; overflow: visible; }
+
+/* --- Top bar: sticky, ONE burger button + brand + gear -------------------- */
 header.topbar {
-  flex: none;
+  position: sticky; top: 0;
   height: var(--topbar-h);
   display: flex;
   align-items: center;
@@ -98,7 +114,7 @@ header.topbar {
   border: 0; background: #ffffff; color: var(--navy);
   border-radius: 12px; margin: 0; padding: 0;
   display: inline-flex; align-items: center; justify-content: center;
-  cursor: pointer; box-shadow: var(--shadow-3d-white);
+  cursor: pointer; box-shadow: var(--shadow-btn-white);
 }
 .burger-btn:hover { background: var(--navy-tint); filter: none; }
 .burger-btn:active { transform: none; }
@@ -106,13 +122,15 @@ header.topbar {
 .brand-name { font-size: 18px; font-weight: 800; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 9px; }
 .brand-name em { font-style: normal; color: var(--navy); }
 /* Settings gear link in the top bar (2026-12-11): right side, SVG only. */
-.topbar-gear { margin-left: auto; flex: none; width: 44px; height: 44px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; color: var(--navy); background: #ffffff; box-shadow: var(--shadow-3d-white); }
+.topbar-gear { margin-left: auto; flex: none; width: 44px; height: 44px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; color: var(--navy); background: #ffffff; box-shadow: var(--shadow-btn-white); }
 .topbar-gear:hover { background: var(--navy-tint); }
 .topbar-gear svg { width: 24px; height: 24px; display: block; }
 /* Brain top bar gear: same round button as back / menu. */
-.brain-gear { width: 48px; height: 48px; flex: none; border: 0; background: #ffffff; color: var(--navy); border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: var(--shadow-3d-white); text-decoration: none; }
+.brain-gear { width: 48px; height: 48px; flex: none; border: 0; background: #ffffff; color: var(--navy); border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: var(--shadow-btn-white); text-decoration: none; }
 .brain-gear svg { width: 24px; height: 24px; display: block; }
-/* Brand mark (2026-11-22, Zaib): the Brain character in the top bar, on every page. */
+/* Brand mark (2026-11-22, Zaib): the Brain character in the top bar, on
+   every page. Injected by app.js as <img class="brand-logo"> — the mark
+   and the "Musa WhatsApp Bot" name stay exactly as they are. */
 .brand-logo { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; flex: none; box-shadow: 0 2px 6px rgba(10, 42, 107, .3); }
 
 /* --- Burger drawer: slides in from the left ------------------------------ */
@@ -148,7 +166,7 @@ header.topbar {
 }
 .drawer-close:hover { background: var(--navy-tint-2); filter: none; }
 .drawer-close svg { width: 18px; height: 18px; display: block; }
-.drawer-nav { display: flex; flex-direction: column; gap: 4px; padding-top: 12px; overflow-y: auto; }
+.drawer-nav { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 4px; padding-top: 12px; overflow-y: auto; }
 .drawer-nav a {
   display: flex; align-items: center; gap: 13px;
   min-height: 52px; padding: 12px 12px;
@@ -159,21 +177,21 @@ header.topbar {
 .drawer-nav a svg { width: 22px; height: 22px; flex: none; color: var(--navy); }
 .drawer-nav a.active { background: var(--navy-tint); color: var(--navy-deep); }
 
-/* --- Fixed action bar: primary actions ALWAYS on screen ------------------ */
-/* The bar is the last flex child of <main> (a 100dvh column) with
-   flex: none, so it can never be pushed below the viewport. The middle
-   area above it (scroll-area / wizard-step / chat-list) is the only
-   thing that scrolls. Negative margins cancel <main>'s padding so the
-   bar sits flush against the viewport edges and bottom. */
+/* --- Sticky action bar: primary actions ride just above the bottom nav ---
+   In document flow the bar sits at the end of the page content; while
+   scrolling it sticks to the bottom of the viewport, clear of the fixed
+   bottom nav (bottom offset = nav height + safe area). Negative side
+   margins cancel main's padding so the bar is full-bleed. */
 .action-bar {
-  flex: none;
+  position: sticky;
+  bottom: calc(var(--bottom-nav-h) + env(safe-area-inset-bottom));
+  z-index: 30;
   display: flex; gap: 10px;
-  margin: 12px -16px 0;
-  padding: 12px 16px;
+  margin: 18px -16px 0;
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
   background: #ffffff;
   border-top: 1px solid var(--border);
   box-shadow: 0 -6px 18px rgba(10, 42, 107, .08);
-  z-index: 20;
 }
 .action-bar.stack { flex-direction: column; gap: 0; }
 .action-bar button, .action-bar .page-link { flex: 1 1 0; min-width: 0; width: auto; margin-top: 0; }
@@ -182,22 +200,21 @@ header.topbar {
 .action-bar .muted { margin: 6px 0 0; }
 .action-bar .file-pending { margin-bottom: 10px; }
 
-/* --- Bottom nav (2026-11-21, Zaib): like the reference design, every
-   page ends in Home / Connect / Brain / More. "More" opens the drawer
-   with all 7 pages. The burger drawer stays — the reference has both.
-   (The Brain page itself has no bottom nav — it is a chat screen.) */
+/* --- Bottom nav: FIXED to the viewport bottom, every page ends in
+   Home / Connect / Brain / More. "More" opens the drawer with all
+   pages. (The Brain page itself has no bottom nav — it is a chat
+   screen.) main's bottom padding guarantees the nav never covers
+   content. */
 .bottom-nav {
-  flex: none;
-  display: flex; gap: 4px;
-  margin: 0 -16px calc(-14px - env(safe-area-inset-bottom));
-  padding: 8px 16px calc(10px + env(safe-area-inset-bottom));
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
+  display: flex; justify-content: center; gap: 4px;
+  padding: 8px 12px calc(10px + env(safe-area-inset-bottom));
   background: #ffffff;
   border-top: 1px solid var(--border);
   box-shadow: 0 -6px 18px rgba(10, 42, 107, .08);
-  z-index: 20;
 }
 .bottom-nav a, .bottom-nav button {
-  flex: 1 1 0; min-width: 0; width: auto;
+  flex: 1 1 0; min-width: 0; max-width: 170px; width: auto;
   display: flex; flex-direction: column; align-items: center; gap: 2px;
   padding: 6px 0 2px; margin: 0;
   background: none; border: none; border-radius: 12px; box-shadow: none;
@@ -208,105 +225,12 @@ header.topbar {
 .bottom-nav a.active, .bottom-nav button.active { color: var(--navy); }
 .bottom-nav a:active, .bottom-nav button:active { transform: none; filter: none; }
 
-/* --- Welcome hero (Home, like the reference) ---------------------------- */
-.welcome-card {
-  flex: none;
-  background: #ffffff; color: var(--ink); border: 1px solid var(--border);
-  border-radius: var(--radius-card);
-  padding: 18px; margin-bottom: 12px;
-  box-shadow: var(--shadow-3d-white);
-}
-.welcome-card h2 { margin: 0 0 4px; font-size: 22px; letter-spacing: -.01em; color: var(--navy); }
-.welcome-card p { margin: 0; color: var(--muted); font-size: 14px; }
-.welcome-card .welcome-status { margin-top: 10px; font-weight: 700; font-size: 13px; color: var(--navy); }
-.stat { position: relative; }
-.stat-icon { display: block; width: 26px; height: 26px; margin: 0 auto 4px; color: var(--navy); }
-.stat-icon svg { width: 26px; height: 26px; display: block; }
-
-/* --- Pairing code boxes (Connect, like the reference) ------------------- */
-.code-boxes {
-  display: flex; gap: 8px; justify-content: center; align-items: center;
-  margin: 14px 0 4px; min-height: 52px;
-  font-size: 26px; font-weight: 800; letter-spacing: .2em; color: var(--navy-deep);
-}
-.code-boxes span {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 44px; height: 52px; flex: none;
-  background: #fff; border: 2px solid var(--navy); border-radius: 12px;
-  box-shadow: 0 2px 0 rgba(10, 42, 107, .25);
-}
-.help-details { margin-top: 12px; border-top: 1px solid var(--border-soft); padding-top: 10px; }
-.help-details summary { cursor: pointer; font-weight: 700; color: var(--navy); }
-.help-details ol { margin: 8px 0 0; padding-left: 20px; color: var(--muted); font-size: 14px; line-height: 1.6; }
-
-/* --- Wizard step indicator (Bulk, like the reference) ------------------- */
-.steps-indicator {
-  flex: none; display: flex; gap: 6px; margin: 0 0 12px;
-}
-.steps-indicator .step {
-  flex: 1 1 0; min-width: 0; text-align: center;
-  font-size: 11px; font-weight: 700; color: var(--muted-2);
-  padding-top: 26px; position: relative; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.steps-indicator .step::before {
-  content: attr(data-n);
-  position: absolute; top: 0; left: 50%; transform: translateX(-50%);
-  width: 22px; height: 22px; border-radius: 50%;
-  background: var(--navy-tint); color: var(--muted-2);
-  display: flex; align-items: center; justify-content: center;
-  font-size: 12px; font-weight: 800;
-}
-.steps-indicator .step.done::before { background: var(--navy); color: #fff; }
-.steps-indicator .step.current { color: var(--navy-deep); }
-.steps-indicator .step.current::before { background: var(--navy-deep); color: #fff; box-shadow: 0 0 0 3px var(--navy-tint); }
-
-/* --- Media kind filter (Media, like the reference Photo/Video/Voice) ---- */
-.seg-tabs { flex: none; display: flex; gap: 6px; margin-bottom: 12px; }
-.seg-tabs button {
-  flex: 1 1 0; min-width: 0; width: auto; margin: 0;
-  background: #fff; color: var(--muted-2); border: 1.5px solid var(--border);
-  box-shadow: none; font-size: 13px; padding: 9px 4px;
-}
-.seg-tabs button.active { background: var(--navy); border-color: var(--navy); color: #fff; }
-.seg-tabs button:active { transform: none; filter: none; }
-
-/* --- Leads total + search (Leads, like the reference) -------------------- */
-.leads-total {
-  flex: none; display: flex; align-items: center; gap: 12px;
-  background: #fff; border: 1px solid var(--border); border-radius: var(--radius-card);
-  padding: 14px 16px; margin-bottom: 12px; box-shadow: var(--shadow-card);
-}
-.leads-total .leads-total-icon { width: 40px; height: 40px; flex: none; border-radius: 50%; background: var(--navy-tint); color: var(--navy); display: flex; align-items: center; justify-content: center; }
-.leads-total .leads-total-icon svg { width: 22px; height: 22px; }
-.leads-total b { display: block; font-size: 12px; color: var(--muted-2); font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
-.leads-total .leads-total-num { font-size: 26px; font-weight: 800; line-height: 1.1; }
-.leads-search { margin-bottom: 10px; }
-
-/* --- Page shell: no document scroll -------------------------------------- */
-main {
-  flex: 1; min-height: 0;
-  width: 100%; max-width: 720px; margin: 0 auto;
-  padding: 14px 16px calc(14px + env(safe-area-inset-bottom));
-  display: flex; flex-direction: column;
-  overflow: hidden;
-}
-/* Page title: white pill with dark-blue text + dark-blue 3D shadow. */
+/* --- Page title: a plain strong heading, not a pill ------------------------ */
 .page-title {
-  font-size: 20px; line-height: 1.2; letter-spacing: -.01em; font-weight: 800; flex: none;
-  background: #ffffff; color: var(--navy); text-align: center;
-  padding: 12px 20px; border-radius: 999px; margin: 2px 0 14px;
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-3d-white);
+  font-size: 24px; line-height: 1.2; letter-spacing: -.02em; font-weight: 800;
+  color: var(--navy-deep);
+  margin: 4px 0 16px;
 }
-/* Content that may grow scrolls inside its own box, never the page. */
-.scroll-area { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-.scroll-area::-webkit-scrollbar { width: 4px; }
-.scroll-area::-webkit-scrollbar-thumb { background: #d3ddf7; border-radius: 4px; }
-
-/* --- Compact Business ID row (one line, every page) ----------------------- */
-.biz-row { display: flex; gap: 8px; flex: none; margin-bottom: 12px; }
-.biz-row input { flex: 1; min-width: 0; margin: 0; }
-.biz-row button { width: auto; flex: none; margin: 0; padding: 12px 16px; min-height: 52px; }
 
 /* --- Cards ---------------------------------------------------------------- */
 .card {
@@ -316,7 +240,6 @@ main {
   padding: 18px;
   margin: 0 0 12px;
   box-shadow: var(--shadow-card);
-  flex: none;
 }
 .card > h2 { font-size: 18px; line-height: 1.3; letter-spacing: -.01em; margin: 0 0 6px; font-weight: 800; }
 .card > h3 { font-size: 16px; margin: 20px 0 6px; font-weight: 800; }
@@ -330,7 +253,7 @@ input, textarea, select {
   border: 1.5px solid var(--border); border-radius: var(--radius-input);
   font: inherit; font-size: 16px; background: #fff; color: var(--ink);
 }
-input::placeholder, textarea::placeholder { color: #75819a; /* P1: was #9aa5b8, too faint to read */ }
+input::placeholder, textarea::placeholder { color: #75819a; }
 input:focus, textarea:focus, select:focus {
   outline: none;
   border-color: var(--navy);
@@ -342,8 +265,8 @@ input[type="checkbox"] { width: 22px; min-height: 22px; flex: none; accent-color
 .check-row { display: flex; gap: 10px; align-items: flex-start; margin-top: 14px; font-weight: 400; font-size: 14.5px; line-height: 1.5; }
 .check-row input { margin-top: 2px; }
 
-/* --- 3D buttons + ripple (water-type tap effect) --------------------------- */
-/* Primary: dark blue with white text. Secondary: white 3D with a
+/* --- Buttons + ripple (water-type tap effect) -------------------------------
+   Primary: dark blue with white text. Secondary: white with a
    dark-blue shadow. Danger: red (functional only). */
 button {
   position: relative; overflow: hidden;
@@ -352,11 +275,11 @@ button {
   padding: 14px 20px; min-height: 52px; cursor: pointer;
   font: inherit; font-size: 16px; font-weight: 700;
   margin-top: 14px; width: 100%;
-  box-shadow: var(--shadow-3d);
+  box-shadow: var(--shadow-btn);
 }
 button:hover { filter: brightness(1.08); }
 button:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--navy-deep), 0 4px 10px rgba(10, 42, 107, .22); }
-button.secondary { background: #ffffff; color: var(--navy); box-shadow: var(--shadow-3d-white); }
+button.secondary { background: #ffffff; color: var(--navy); box-shadow: var(--shadow-btn-white); }
 button.secondary:hover { background: var(--navy-tint); filter: none; }
 button.secondary:active { box-shadow: 0 1px 0 #dbe4f5, 0 2px 6px rgba(10, 42, 107, .16); }
 button.danger { background: var(--red); box-shadow: 0 3px 0 #7f1d1d, 0 8px 16px rgba(220, 38, 38, .25); }
@@ -380,10 +303,10 @@ button.secondary .ripple, .seg-btn .ripple { background: rgba(10, 42, 107, .18);
   color: #fff; border-radius: var(--radius-btn);
   padding: 14px 18px; min-height: 52px;
   font-weight: 700; font-size: 16px; margin-top: 12px;
-  box-shadow: var(--shadow-3d);
+  box-shadow: var(--shadow-btn);
 }
 .page-link:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--navy-deep), 0 4px 10px rgba(10, 42, 107, .22); }
-.page-link.secondary { background: #ffffff; color: var(--navy); box-shadow: var(--shadow-3d-white); }
+.page-link.secondary { background: #ffffff; color: var(--navy); box-shadow: var(--shadow-btn-white); }
 
 /* --- Badges --------------------------------------------------------------- */
 .badge {
@@ -402,7 +325,7 @@ button.secondary .ripple, .seg-btn .ripple { background: rgba(10, 42, 107, .18);
 /* --- Per-number pairing limit note (Connect card only) -------------------- */
 .limit-note {
   background: var(--amber-bg); border: 1px solid var(--amber-border);
-  color: #7a4a08; border-radius: 12px;
+  color: #7a4b08; border-radius: 12px;
   padding: 12px 14px; font-size: 14px; margin: 12px 0 0; line-height: 1.5;
 }
 .muted { color: var(--muted); font-size: 14px; }
@@ -423,9 +346,9 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 20px 0; }
 }
 #pairingCountdown { text-align: center; font-weight: 700; color: var(--navy); min-height: 22px; font-size: 14px; margin: 6px 0 0; }
 
-/* --- Toast (raised clear of the fixed action bar) ------------------------- */
+/* --- Toast (raised clear of the fixed bottom nav) ------------------------- */
 #toast {
-  position: fixed; bottom: calc(100px + env(safe-area-inset-bottom)); left: 16px; right: 16px;
+  position: fixed; bottom: calc(var(--bottom-nav-h) + 24px + env(safe-area-inset-bottom)); left: 16px; right: 16px;
   background: var(--navy-deep); color: #fff;
   padding: 14px 18px; border-radius: 14px; font-size: 15px;
   display: none; z-index: 60;
@@ -445,17 +368,95 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 20px 0; }
 }
 .wa-icon svg { width: 30px; height: 30px; }
 
+/* --- Welcome hero (Home) --------------------------------------------------- */
+.welcome-card {
+  background: linear-gradient(135deg, var(--navy-deep) 0%, var(--navy) 60%, var(--navy-soft) 100%);
+  color: #ffffff; border: 0;
+  border-radius: var(--radius-card);
+  padding: 20px 18px; margin-bottom: 12px;
+  box-shadow: var(--shadow-card);
+}
+.welcome-card h2 { margin: 0 0 4px; font-size: 22px; letter-spacing: -.01em; color: #ffffff; }
+.welcome-card p { margin: 0; color: rgba(255, 255, 255, .82); font-size: 14px; }
+.welcome-card .welcome-status { margin-top: 10px; font-weight: 700; font-size: 13px; color: #ffffff; }
+.stat { position: relative; }
+.stat-icon { display: block; width: 26px; height: 26px; margin: 0 auto 4px; color: var(--navy); }
+.stat-icon svg { width: 26px; height: 26px; display: block; }
+
+/* --- Pairing code boxes (Connect) ------------------------------------------ */
+.code-boxes {
+  display: flex; gap: 8px; justify-content: center; align-items: center;
+  margin: 14px 0 4px; min-height: 52px;
+  font-size: 26px; font-weight: 800; letter-spacing: .2em; color: var(--navy-deep);
+}
+.code-boxes span {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 44px; height: 52px; flex: none;
+  background: #fff; border: 2px solid var(--navy); border-radius: 12px;
+  box-shadow: 0 2px 0 rgba(10, 42, 107, .25);
+}
+.help-details { margin-top: 12px; border-top: 1px solid var(--border-soft); padding-top: 10px; }
+.help-details summary { cursor: pointer; font-weight: 700; color: var(--navy); }
+.help-details ol { margin: 8px 0 0; padding-left: 20px; color: var(--muted); font-size: 14px; line-height: 1.6; }
+
+/* --- Wizard step indicator (Bulk) ------------------------------------------
+   Plain in-flow row now: the steps sit above the step content and scroll
+   with the document — they can never be half-cut behind the nav. */
+.steps-indicator {
+  display: flex; gap: 6px; margin: 0 0 12px;
+}
+.steps-indicator .step {
+  flex: 1 1 0; min-width: 0; text-align: center;
+  font-size: 11px; font-weight: 700; color: var(--muted-2);
+  padding-top: 26px; position: relative; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.steps-indicator .step::before {
+  content: attr(data-n);
+  position: absolute; top: 0; left: 50%; transform: translateX(-50%);
+  width: 22px; height: 22px; border-radius: 50%;
+  background: var(--navy-tint); color: var(--muted-2);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 12px; font-weight: 800;
+}
+.steps-indicator .step.done::before { background: var(--navy); color: #fff; }
+.steps-indicator .step.current { color: var(--navy-deep); }
+.steps-indicator .step.current::before { background: var(--navy-deep); color: #fff; box-shadow: 0 0 0 3px var(--navy-tint); }
+
+/* --- Media kind filter (Media) ---------------------------------------------- */
+.seg-tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+.seg-tabs button {
+  flex: 1 1 0; min-width: 0; width: auto; margin: 0;
+  background: #fff; color: var(--muted-2); border: 1.5px solid var(--border);
+  box-shadow: none; font-size: 13px; padding: 9px 4px;
+}
+.seg-tabs button.active { background: var(--navy); border-color: var(--navy); color: #fff; }
+.seg-tabs button:active { transform: none; filter: none; }
+
+/* --- Leads total + search (Leads) ------------------------------------------- */
+.leads-total {
+  display: flex; align-items: center; gap: 12px;
+  background: #fff; border: 1px solid var(--border); border-radius: var(--radius-card);
+  padding: 14px 16px; margin-bottom: 12px; box-shadow: var(--shadow-card);
+}
+.leads-total .leads-total-icon { width: 40px; height: 40px; flex: none; border-radius: 50%; background: var(--navy-tint); color: var(--navy); display: flex; align-items: center; justify-content: center; }
+.leads-total .leads-total-icon svg { width: 22px; height: 22px; }
+.leads-total b { display: block; font-size: 12px; color: var(--muted-2); font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.leads-total .leads-total-num { font-size: 26px; font-weight: 800; line-height: 1.1; }
+.leads-search { margin-bottom: 10px; }
+
+/* --- Compact Business ID row (one line, every page) ----------------------- */
+.biz-row { display: flex; gap: 8px; margin-bottom: 12px; }
+.biz-row input { flex: 1; min-width: 0; margin: 0; }
+.biz-row button { width: auto; flex: none; margin: 0; padding: 12px 16px; min-height: 52px; }
+
 /* --- Home: stats ---------------------------------------------------------- */
-.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 0 0 12px; flex: none; }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 0 0 12px; }
 .stat {
   background: var(--card); border: 1px solid var(--border); border-radius: 18px;
   padding: 14px 10px 12px; box-shadow: var(--shadow-card); text-align: center;
   min-width: 0;
 }
 .stat-num { font-size: 28px; font-weight: 800; line-height: 1.1; color: var(--navy-deep); letter-spacing: -.02em; word-break: break-word; }
-/* P1 UI clarity: the Bot-prompt stat shows words ("Not set"), not a
-   number — 28px wraps it into two cramped lines in a 3-column stat.
-   20px keeps it on one readable line. */
 .stat-num-text { font-size: 20px; line-height: 1.25; }
 .stat-label { color: var(--muted); font-size: 12.5px; font-weight: 600; margin-top: 4px; }
 
@@ -470,11 +471,8 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 20px 0; }
 .media-item p, .lead p { margin: 6px 0; font-size: 14.5px; line-height: 1.55; }
 .lead .meta { color: var(--muted); font-size: 13px; word-break: break-word; }
 .media-item .muted, .lead .muted { font-size: 13.5px; }
-.list-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 
-/* --- Shared rows (P1 UI clarity, 2026-12-10): these row styles were
-   copy-pasted as inline <style> in Connect / Bulk / Live Activity /
-   Admin — now one shared definition so every row looks the same.
+/* --- Shared rows: one definition for every row on every page --------------
    flex-wrap keeps a long phone number + two buttons from overflowing
    a 360px phone: the buttons drop to a second line instead of
    pushing past the screen edge. */
@@ -482,11 +480,11 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 20px 0; }
 .pool-row:last-child { margin-bottom: 0; }
 .pool-row b { flex: 1 1 120px; min-width: 0; font-size: 15px; word-break: break-word; }
 .pool-row button { margin-top: 0; }
-/* Sender + gap row (Bulk only, 2026-12-10): the gap input and its
-   unit sit side by side, like the wizard's other paired controls. */
+/* Sender + gap row: the gap input and its unit sit side by side. */
 .gap-row { display: flex; gap: 8px; }
 .gap-row input { flex: 1; min-width: 0; }
 .gap-row select { width: auto; flex: none; }
+.gap-row button { flex: none; margin-top: 0; }
 .card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
 .card-head h2 { margin: 0; flex: 1; }
 .section-icon { width: 24px; height: 24px; color: var(--navy); flex: none; }
@@ -517,7 +515,7 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 20px 0; }
   background: var(--navy); color: #fff; border-radius: var(--radius-btn);
   padding: 14px 18px; min-height: 52px; cursor: pointer;
   font-size: 16px; font-weight: 700; margin: 14px 0 0; width: 100%; text-align: center;
-  box-shadow: var(--shadow-3d);
+  box-shadow: var(--shadow-btn);
 }
 .file-btn:hover { filter: brightness(1.08); }
 .file-btn:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--navy-deep), 0 4px 10px rgba(10, 42, 107, .22); }
@@ -526,10 +524,8 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 20px 0; }
 
 /* --- Chat messages (Brain) ------------------------------------------------- */
 .chat-list {
-  flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
   border: 1px solid var(--border); border-radius: 16px;
   padding: 12px; background: #ffffff; margin-bottom: 10px;
-  scroll-behavior: smooth;
 }
 .chat-msg { margin: 10px 0; max-width: 88%; animation: msg-in .28s ease both; }
 @keyframes msg-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
@@ -567,17 +563,206 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 20px 0; }
 .typing-dots span:nth-child(3) { animation-delay: .36s; }
 @keyframes typing-bounce { 0%, 60%, 100% { transform: translateY(0); opacity: .45; } 30% { transform: translateY(-5px); opacity: 1; } }
 
-/* --- Brain page (2026-11-22, Zaib): exactly like the reference image ------
-   Pure white chat screen. Top bar: back button, character avatar, "Brain"
-   + blue verified badge, green dot + "Online", three-dot menu. NO
-   video-call button — cut completely. Center: the big character with a
-   "Hello!" bubble and a "Start a conversation with Brain" pill. As
-   messages arrive the character shrinks and moves up (the .compact
-   class, with a transition); the top bar stays fixed. Bottom: a white
-   pill composer with + / image / video / mic / send. Nothing else on
-   the page — no files card, no summary card, no AI badge, no delete
-   button (those live in the three-dot menu). */
-body.brain-page { background: #ffffff; }
+/* --- Prompt page ------------------------------------------------------------ */
+.notice {
+  background: var(--navy-tint); border: 1px solid var(--navy-tint-2);
+  border-radius: 14px; padding: 13px 15px;
+  font-size: 14.5px; line-height: 1.55; color: var(--ink-soft); margin: 0 0 12px;
+}
+.sub { color: var(--muted); font-size: 14.5px; line-height: 1.6; margin: 0 0 6px; }
+.saved {
+  border: 1px solid var(--border); border-radius: 14px; background: #fff;
+  padding: 13px 14px; font-size: 14.5px; line-height: 1.6; white-space: pre-wrap;
+  word-break: break-word; margin-top: 6px;
+}
+.file-pending-actions button.secondary { margin-top: 0; }
+.purpose-row label { display: flex; gap: 8px; align-items: flex-start; font-weight: 400; font-size: 14px; margin: 8px 0; }
+
+/* --- Bulk wizard: plain in-flow steps ---------------------------------------
+   v5: steps are normal blocks in the document — each step shows in turn
+   and the page scrolls. The sticky action bar below holds Back / Next /
+   Start Campaign, so the controls are always reachable. */
+.wizard { display: block; }
+.wizard-progress { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; font-weight: 800; letter-spacing: .04em; color: var(--navy); margin: 0 0 10px; }
+.wizard-progress button { margin-top: 0; }
+.wizard-step { display: none; }
+.wizard-step.active { display: block; }
+.wizard-step textarea { min-height: 120px; }
+.wizard-step .preview-box {
+  max-height: 128px; overflow-y: auto; overscroll-behavior: contain;
+  border: 1px solid var(--border); border-radius: 14px;
+  padding: 12px 14px; margin-top: 10px; background: #ffffff; font-size: 14px; line-height: 1.55;
+}
+.wizard-step .preview-box ul { margin: 8px 0 0; padding-left: 20px; font-size: 14px; }
+.review-box {
+  border: 1px solid var(--border); border-radius: 14px;
+  padding: 14px; background: #ffffff; font-size: 14.5px; line-height: 1.6;
+}
+.review-box p { margin: 6px 0; }
+.review-box .msg-preview {
+  background: #fff; border: 1px solid var(--border); border-radius: 12px;
+  padding: 10px 12px; white-space: pre-wrap; margin-top: 6px;
+}
+
+/* --- Bulk: segmented control + campaign rows ------------------------------- */
+.status-row { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.status-row a { font-weight: 700; }
+.list-card { display: block; }
+#campaignsView { display: block; }
+.seg-row {
+  display: flex; gap: 4px;
+  background: var(--navy-tint);
+  border-radius: 18px; padding: 4px;
+}
+.seg-btn {
+  flex: 1; background: transparent; color: var(--muted);
+  border: 0; margin-top: 0; min-height: 56px; padding: 10px 8px;
+  border-radius: 14px; box-shadow: none; font-size: 15px;
+}
+.seg-btn small { display: block; font-size: 12px; font-weight: 400; margin-top: 2px; }
+.seg-btn.is-active {
+  background: #fff; color: var(--navy-deep);
+  box-shadow: 0 2px 8px rgba(10, 42, 107, .14);
+}
+.seg-btn:hover { filter: none; }
+.seg-btn:active { transform: none; box-shadow: 0 2px 8px rgba(10, 42, 107, .14); }
+#bulkCampaigns ul { margin: 8px 0 0; padding-left: 20px; font-size: 14px; }
+#bulkCampaigns li { margin: 6px 0; line-height: 1.6; }
+#bulkCampaigns li a { font-weight: 700; }
+#bulkCampaigns .lead { background: #ffffff; }
+#bulkCampaigns .lead p:first-child { font-size: 15px; }
+
+/* --- Draft guided runner ---------------------------------------------------- */
+.runner { display: block; }
+.runner-phone {
+  font-size: 26px; font-weight: 800; letter-spacing: -.01em; color: var(--navy-deep);
+  text-align: center; margin: 6px 0 2px; word-break: break-all;
+}
+.runner-msg {
+  border: 1px solid var(--border); border-radius: 14px; background: #ffffff;
+  padding: 12px 14px; font-size: 14.5px; line-height: 1.55; white-space: pre-wrap;
+  margin: 10px 0 0; max-height: 30vh; overflow-y: auto; overscroll-behavior: contain;
+}
+
+/* --- Campaigns v2: source panels, lead picker, detail view ------------------ */
+.source-panel { margin-top: 12px; }
+.source-panel ul { margin: 8px 0 0; padding-left: 20px; font-size: 14px; }
+.lead-pick-row { border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; margin: 0 0 8px; display: flex; gap: 10px; align-items: center; background: #fff; }
+.lead-pick-row span { flex: 1; min-width: 0; word-break: break-word; }
+.msg-preview {
+  background: #fff; border: 1px solid var(--border); border-radius: 12px;
+  padding: 10px 12px; white-space: pre-wrap; margin-top: 6px;
+  font-size: 14.5px; line-height: 1.6; word-break: break-word;
+}
+#campaignDetail .card h2 { font-size: 18px; margin: 0 0 6px; }
+#campaignDetail .lead p:first-child { font-size: 15px; }
+
+/* --- Do not reply (Settings, GLOBAL — 2026-12-13, Zaib) --------------------
+   ONE shared list for the whole business: once a number is listed, NO
+   linked account replies to it, whichever number the message arrives
+   on. Unlimited numbers; no per-account sections, no account picker.
+   Contract (Worker C wires the JS + backend to these exact IDs):
+   #doNotReplyList (container), #doNotReplyAddInput (input),
+   #doNotReplyAddBtn (button). */
+#doNotReplyList { margin-top: 14px; }
+#doNotReplyList ul { margin: 0; padding: 0; list-style: none; }
+#doNotReplyList li, .dnr-row {
+  display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+  border: 1px solid var(--border); border-radius: 14px;
+  padding: 11px 13px; margin: 0 0 8px; background: #ffffff;
+  font-size: 15px; word-break: break-word;
+}
+#doNotReplyList li span, .dnr-row span { flex: 1 1 120px; min-width: 0; font-weight: 700; }
+#doNotReplyList li button, .dnr-row button { margin-top: 0; }
+/* Legacy per-account block (pre-2026-12-13 design): no longer rendered,
+   rule kept so nothing that references it breaks. */
+.dnr-account { border-top: 1px solid var(--border-soft); padding-top: 14px; margin-top: 14px; }
+.dnr-account:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
+.dnr-account h3 { font-size: 16px; margin: 0 0 4px; font-weight: 800; word-break: break-word; }
+.dnr-account ul { margin: 10px 0 0; padding-left: 20px; font-size: 14px; }
+.dnr-account li { margin: 6px 0; }
+.dnr-account .gap-row { margin-top: 8px; }
+
+/* --- Admin Panel (moved here from admin.html's inline <style>, 2026-12-13)
+   Same white + dark-blue language as the rest of the site. Admin
+   dashboard: navy hero, stat cards, split users. */
+.act-row .badge { flex: none; align-self: center; }
+.act-row button.small { flex: none; align-self: center; }
+/* Navy hero — the dashboard header. White text on the board navy. */
+.hero { background: linear-gradient(135deg, var(--navy-deep) 0%, var(--navy) 60%, var(--navy-soft) 100%); border-radius: var(--radius-card); padding: 20px 18px 18px; margin: 0 0 12px; box-shadow: var(--shadow-card); color: #ffffff; }
+.hero h2 { margin: 0 0 4px; font-size: 24px; line-height: 1.2; letter-spacing: -.02em; font-weight: 800; color: #ffffff; }
+.hero p { margin: 6px 0 0; color: rgba(255, 255, 255, .82); font-size: 14.5px; }
+.hero .live-dot { color: #ffffff; }
+.hero .live-dot i { box-shadow: 0 0 0 2px rgba(255, 255, 255, .25); }
+.hero button { margin-top: 12px; }
+/* Stat cards: the board's own .stats grid, 12 cards, 3 per row. */
+.stats.admin-stats { margin-bottom: 12px; }
+@media (max-width: 480px) { .stats.admin-stats { grid-template-columns: repeat(2, 1fr); } }
+.stats.admin-stats .stat { padding: 16px 8px 13px; }
+.stats.admin-stats .stat-num { font-size: 26px; }
+/* Users split: active on one side, other users on the other side. */
+.user-split { display: grid; grid-template-columns: 1fr; gap: 12px; }
+@media (min-width: 720px) { .user-split { grid-template-columns: 1fr 1fr; } }
+.split-panel { border: 1px solid var(--border); border-radius: 16px; padding: 13px 13px 4px; background: #ffffff; min-width: 0; }
+.split-panel .card-head { margin-bottom: 8px; }
+.split-panel h3 { margin: 0; flex: 1; font-size: 15.5px; font-weight: 800; }
+.split-panel .count-pill { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 800; background: var(--navy-tint); color: var(--navy-deep); white-space: nowrap; }
+/* Drawer: the Add Number form lives INSIDE the burger menu, below the
+   nav links. The nav scrolls, so the form is always reachable. */
+.drawer-add { border-top: 1px solid var(--border-soft); margin-top: 12px; padding-top: 14px; }
+.drawer-add h3 { margin: 0 0 4px; font-size: 15.5px; font-weight: 800; }
+.drawer-add p { margin: 0 0 8px; color: var(--muted); font-size: 13.5px; }
+.drawer-add textarea { width: 100%; min-height: 96px; }
+.drawer-add button { width: 100%; }
+.drawer-add .muted { font-size: 13px; }
+.section-note { margin: 0 0 10px; }
+.link-like { background: none; border: 0; padding: 0; margin: 0; color: var(--navy); font: inherit; font-weight: 700; cursor: pointer; box-shadow: none; text-decoration: underline; }
+.link-like:hover { filter: none; }
+/* Logout note (2026-11-26): WHEN + WHY a link died, from the overview's
+   lastLogout — surfaced, never recomputed. */
+.logout-note { display: block; color: #8a4b00; font-size: 13.5px; line-height: 1.5; margin-top: 2px; word-break: break-word; }
+.logout-note b { color: #8a4b00; }
+/* Bot chats (2026-11-26): WhatsApp-style conversation view for ONE
+   business's BOT chats only — never the user's personal WhatsApp. */
+.chat-layout { display: grid; grid-template-columns: 1fr; gap: 12px; }
+@media (min-width: 720px) { .chat-layout { grid-template-columns: 300px 1fr; } }
+.chat-list-item { display: block; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--border-soft); padding: 12px 14px; cursor: pointer; box-shadow: none; font: inherit; }
+.chat-list-item:last-child { border-bottom: 0; }
+.chat-list-item:hover { background: var(--navy-tint); filter: none; }
+.chat-list-item.active { background: var(--navy-tint); }
+.chat-list-item b { display: block; font-size: 15px; line-height: 1.35; word-break: break-word; color: var(--navy-deep); }
+.chat-list-item .chat-preview { display: block; color: var(--muted); font-size: 13.5px; line-height: 1.45; margin-top: 2px; word-break: break-word; }
+.chat-list-item .chat-meta { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.chat-thread { border: 1px solid var(--border); border-radius: 16px; background: #f4f6fb; padding: 14px; min-width: 0; min-height: 240px; }
+.chat-thread-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.chat-thread-head b { flex: 1; font-size: 15.5px; word-break: break-word; }
+.chat-bubble { max-width: 78%; padding: 9px 12px; border-radius: 14px; margin: 0 0 8px; font-size: 14.5px; line-height: 1.5; word-break: break-word; white-space: pre-wrap; }
+.chat-bubble.in { background: #ffffff; border: 1px solid var(--border); border-top-left-radius: 4px; margin-right: auto; }
+.chat-bubble.out { background: var(--navy); color: #ffffff; border-top-right-radius: 4px; margin-left: auto; }
+.chat-bubble .chat-time { display: block; font-size: 11.5px; margin-top: 3px; opacity: .75; }
+.chat-bubble.in .chat-time { color: var(--muted); opacity: 1; }
+
+/* --- Brain page: THE ONE EXCEPTION to the document-scroll shell ----------
+   Brain is a chat screen by design: its own 100dvh flex column, fixed
+   top bar, scrolling message list, fixed composer. These rules are
+   scoped to body.brain-page / .brain-main ONLY — they must never be
+   applied to any other page. brain.html + brain.js are untouched. */
+body.brain-page {
+  background: #ffffff;
+  height: 100%;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+body.brain-page main.brain-main {
+  flex: 1; min-height: 0;
+  max-width: none;
+  margin: 0;
+  padding: 0 0 calc(10px + env(safe-area-inset-bottom));
+  display: flex; flex-direction: column;
+  overflow: hidden;
+}
 .brain-topbar {
   flex: none;
   display: flex; align-items: center; gap: 12px;
@@ -592,7 +777,7 @@ body.brain-page { background: #ffffff; }
   border: 0; background: #ffffff; color: var(--navy);
   border-radius: 50%; margin: 0; padding: 0;
   display: inline-flex; align-items: center; justify-content: center;
-  cursor: pointer; box-shadow: var(--shadow-3d-white);
+  cursor: pointer; box-shadow: var(--shadow-btn-white);
 }
 .brain-back:active, .brain-menu-btn:active { transform: translateY(2px); box-shadow: 0 1px 0 #dbe4f5, 0 3px 8px rgba(10, 42, 107, .16); }
 .brain-back svg, .brain-menu-btn svg { width: 24px; height: 24px; display: block; }
@@ -626,7 +811,6 @@ body.brain-page { background: #ffffff; }
 .brain-menu button:active { transform: none; }
 .brain-menu button.danger-item { color: var(--red); }
 .brain-menu button svg { width: 20px; height: 20px; flex: none; }
-.brain-main { padding: 0 0 calc(10px + env(safe-area-inset-bottom)); }
 .brain-chat-list {
   flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
   padding: 16px 16px 8px; background: #ffffff; scroll-behavior: smooth;
@@ -644,14 +828,14 @@ body.brain-page { background: #ffffff; }
   background: #ffffff; color: var(--ink);
   font-size: 28px; font-weight: 800; letter-spacing: -.01em;
   border: 1px solid var(--border); border-radius: 24px 24px 24px 6px;
-  padding: 10px 22px; box-shadow: var(--shadow-3d-white);
+  padding: 10px 22px; box-shadow: var(--shadow-btn-white);
   transition: opacity .3s ease, max-height .3s ease, margin .3s ease, padding .3s ease;
   max-height: 80px; overflow: hidden;
 }
 .brain-start-pill {
   background: #ffffff; border: 1px solid var(--border); border-radius: 999px;
   padding: 14px 20px; margin-top: 20px; max-width: 100%;
-  box-shadow: var(--shadow-3d-white);
+  box-shadow: var(--shadow-btn-white);
   transition: opacity .3s ease, max-height .3s ease, margin .3s ease, padding .3s ease;
   max-height: 120px; overflow: hidden;
 }
@@ -683,7 +867,7 @@ body.brain-page { background: #ffffff; }
   border: 0; border-radius: 50%; margin: 0; padding: 0;
   background: #ffffff; color: var(--navy);
   display: inline-flex; align-items: center; justify-content: center;
-  cursor: pointer; box-shadow: var(--shadow-3d-white);
+  cursor: pointer; box-shadow: var(--shadow-btn-white);
 }
 .brain-composer .icon-btn:active { transform: scale(.92); box-shadow: 0 1px 0 #dbe4f5, 0 3px 8px rgba(10, 42, 107, .16); }
 .brain-composer .icon-btn svg { width: 22px; height: 22px; display: block; }
@@ -698,7 +882,7 @@ body.brain-page { background: #ffffff; }
 .brain-composer .brain-send {
   width: 52px; height: 52px; min-height: 52px;
   background: linear-gradient(180deg, var(--navy-soft), var(--navy-deep));
-  color: #fff; box-shadow: var(--shadow-3d);
+  color: #fff; box-shadow: var(--shadow-btn);
 }
 .brain-composer .brain-send svg { width: 24px; height: 24px; }
 .brain-composer .brain-send:active { transform: scale(.92); box-shadow: 0 1px 0 var(--navy-deep), 0 4px 10px rgba(10, 42, 107, .3); }
@@ -740,97 +924,13 @@ body.brain-page { background: #ffffff; }
 .file-pending-body b { display: block; font-size: 13px; margin-bottom: 6px; word-break: break-all; }
 .file-pending-body input { margin: 0 0 8px; min-height: 48px; }
 .file-pending-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-/* P1: the buttons are content-sized and wrap instead of squeezing
-   "Send to brain" into two cramped lines on a 360px phone. */
 .file-pending-actions button { width: auto; flex: none; }
 .file-pending-actions .chat-send { padding: 11px 14px; min-height: 44px; }
 
-/* --- Prompt page (legacy page, P1: these classes were unstyled) --------- */
-.notice {
-  background: var(--navy-tint); border: 1px solid var(--navy-tint-2);
-  border-radius: 14px; padding: 13px 15px;
-  font-size: 14.5px; line-height: 1.55; color: var(--ink-soft); margin: 0 0 12px;
-}
-.sub { color: var(--muted); font-size: 14.5px; line-height: 1.6; margin: 0 0 6px; }
-.saved {
-  border: 1px solid var(--border); border-radius: 14px; background: #fff;
-  padding: 13px 14px; font-size: 14.5px; line-height: 1.6; white-space: pre-wrap;
-  word-break: break-word; margin-top: 6px;
-}
-.file-pending-actions button.secondary { margin-top: 0; }
-.purpose-row label { display: flex; gap: 8px; align-items: flex-start; font-weight: 400; font-size: 14px; margin: 8px 0; }
-
-/* --- Bulk wizard: 4 single-screen steps ------------------------------------ */
-/* Each step scrolls INSIDE itself (overflow-y: auto); the shared action
-   bar below the steps is flex: none, so Back / Next / Start Campaign
-   can never be pushed off screen, however long the step content is. */
-.wizard { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.wizard-progress { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; font-weight: 800; letter-spacing: .04em; color: var(--navy); margin: 0 0 10px; }
-.wizard-progress button { margin-top: 0; }
-.wizard-step { display: none; flex: 1; min-height: 0; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; }
-.wizard-step.active { display: flex; }
-.wizard-step textarea { flex: 1; min-height: 120px; }
-.wizard-step .preview-box {
-  flex: none; max-height: 128px; overflow-y: auto; overscroll-behavior: contain;
-  border: 1px solid var(--border); border-radius: 14px;
-  padding: 12px 14px; margin-top: 10px; background: #ffffff; font-size: 14px; line-height: 1.55;
-}
-.wizard-step .preview-box ul { margin: 8px 0 0; padding-left: 20px; font-size: 14px; }
-.review-box {
-  border: 1px solid var(--border); border-radius: 14px;
-  padding: 14px; background: #ffffff; font-size: 14.5px; line-height: 1.6;
-}
-.review-box p { margin: 6px 0; }
-.review-box .msg-preview {
-  background: #fff; border: 1px solid var(--border); border-radius: 12px;
-  padding: 10px 12px; white-space: pre-wrap; margin-top: 6px;
-}
-
-/* --- Bulk: segmented control + campaign rows ------------------------------- */
-.status-row { display: flex; align-items: center; gap: 10px; flex: none; margin-bottom: 12px; }
-.status-row a { font-weight: 700; }
-.list-card { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-#campaignsView { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.seg-row {
-  display: flex; gap: 4px; flex: none;
-  background: var(--navy-tint);
-  border-radius: 18px; padding: 4px;
-}
-.seg-btn {
-  flex: 1; background: transparent; color: var(--muted);
-  border: 0; margin-top: 0; min-height: 56px; padding: 10px 8px;
-  border-radius: 14px; box-shadow: none; font-size: 15px;
-}
-.seg-btn small { display: block; font-size: 12px; font-weight: 400; margin-top: 2px; }
-.seg-btn.is-active {
-  background: #fff; color: var(--navy-deep);
-  box-shadow: 0 2px 8px rgba(10, 42, 107, .14);
-}
-.seg-btn:hover { filter: none; }
-.seg-btn:active { transform: none; box-shadow: 0 2px 8px rgba(10, 42, 107, .14); }
-#bulkCampaigns ul { margin: 8px 0 0; padding-left: 20px; font-size: 14px; }
-#bulkCampaigns li { margin: 6px 0; line-height: 1.6; }
-#bulkCampaigns li a { font-weight: 700; }
-#bulkCampaigns .lead { background: #ffffff; }
-#bulkCampaigns .lead p:first-child { font-size: 15px; }
-
-/* --- Draft guided runner ---------------------------------------------------- */
-.runner { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.runner-phone {
-  font-size: 26px; font-weight: 800; letter-spacing: -.01em; color: var(--navy-deep);
-  text-align: center; margin: 6px 0 2px; word-break: break-all;
-}
-.runner-msg {
-  border: 1px solid var(--border); border-radius: 14px; background: #ffffff;
-  padding: 12px 14px; font-size: 14.5px; line-height: 1.55; white-space: pre-wrap;
-  margin: 10px 0 0; max-height: 30vh; overflow-y: auto; overscroll-behavior: contain;
-}
-
 /* --- Desktop: wider shell, two-column rows ---------------------------------- */
 @media (min-width: 700px) {
-  main { padding: 20px 20px calc(20px + env(safe-area-inset-bottom)); }
-  .brain-main { padding: 0 0 calc(10px + env(safe-area-inset-bottom)); }
-  .page-title { font-size: 26px; }
+  main { padding: 20px 20px calc(var(--bottom-nav-h) + 64px + env(safe-area-inset-bottom)); }
+  .page-title { font-size: 28px; }
   button { width: auto; }
   .wizard-nav button { flex: 1; }
   .card { padding: 22px; }
@@ -846,11 +946,10 @@ body.brain-page { background: #ffffff; }
   #pairingCode { font-size: 36px; letter-spacing: 8px; }
 }
 
-/* --- Small phones (P1 UI clarity, 2026-12-10): the Brain composer holds
-   five fixed buttons + the text input — at 360px and below the input is
-   squeezed to ~25px wide. Shrink the icon buttons so the input keeps a
-   usable width, and shrink the pairing-code boxes so six of them + gaps
-   still fit a 320px screen. */
+/* --- Small phones: the Brain composer holds five fixed buttons + the
+   text input — at 360px and below the input is squeezed. Shrink the
+   icon buttons so the input keeps a usable width, and shrink the
+   pairing-code boxes so six of them + gaps still fit a 320px screen. */
 @media (max-width: 380px) {
   .brain-composer { gap: 6px; padding: 6px 8px; }
   .brain-composer .icon-btn { width: 42px; height: 42px; min-height: 42px; }

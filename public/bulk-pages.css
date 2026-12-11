@@ -1,0 +1,18 @@
+/* Bulk pages only (2026-12-12, Worker A restructure) — extra rules for
+   the Bulk landing and the three campaign pages. The shared look comes
+   from style.css; nothing here sets heights, overflow or positioning
+   that could trap scrolling — these pages use normal document flow. */
+
+/* Landing: three campaign-type cards, stacked on phones, side by side
+   on wide screens. */
+.bulk-type-grid { display: grid; gap: 12px; margin: 0 0 16px; }
+@media (min-width: 720px) {
+  .bulk-type-grid { grid-template-columns: repeat(3, 1fr); }
+}
+
+/* A whole card that is one link — opens its campaign page in a new tab. */
+a.bulk-type-card { display: block; color: inherit; text-decoration: none; }
+a.bulk-type-card:hover, a.bulk-type-card:focus-visible { border-color: var(--navy); outline: none; }
+a.bulk-type-card svg.bulk-type-icon { width: 28px; height: 28px; color: var(--navy); display: block; margin-bottom: 8px; }
+a.bulk-type-card h2 { margin: 0 0 6px; }
+a.bulk-type-card p { margin: 0; }

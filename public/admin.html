@@ -5,69 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
 <title>Musa WhatsApp Bot Platform — Admin Panel</title>
-<link rel="stylesheet" href="/style.css?v=20261212">
-<style>
-/* Admin Panel page only. Same white + dark-blue 3D language as the
-   board (style.css) — navy #0a2a6b / navy-deep #071d4d on white, no
-   other colors. Premium dashboard: navy hero, stat cards, split users. */
-.act-row .badge { flex: none; align-self: center; }
-.act-row button.small { flex: none; align-self: center; }
-/* Navy hero — the dashboard header. White text on the board navy. */
-.hero { background: linear-gradient(135deg, var(--navy-deep) 0%, var(--navy) 60%, var(--navy-soft) 100%); border-radius: var(--radius-card); padding: 20px 18px 18px; margin: 0 0 12px; box-shadow: var(--shadow-card); color: #ffffff; }
-.hero h2 { margin: 0 0 4px; font-size: 24px; line-height: 1.2; letter-spacing: -.02em; font-weight: 800; color: #ffffff; }
-.hero p { margin: 6px 0 0; color: rgba(255, 255, 255, .82); font-size: 14.5px; }
-.hero .live-dot { color: #ffffff; }
-.hero .live-dot i { box-shadow: 0 0 0 2px rgba(255, 255, 255, .25); }
-.hero button { margin-top: 12px; }
-/* Stat cards: the board's own .stats grid, 12 cards, 3 per row. */
-.stats.admin-stats { margin-bottom: 12px; }
-@media (max-width: 480px) { .stats.admin-stats { grid-template-columns: repeat(2, 1fr); } }
-.stats.admin-stats .stat { padding: 16px 8px 13px; }
-.stats.admin-stats .stat-num { font-size: 26px; }
-/* Users split: active on one side, other users on the other side. */
-.user-split { display: grid; grid-template-columns: 1fr; gap: 12px; }
-@media (min-width: 720px) { .user-split { grid-template-columns: 1fr 1fr; } }
-.split-panel { border: 1px solid var(--border); border-radius: 16px; padding: 13px 13px 4px; background: #ffffff; min-width: 0; }
-.split-panel .card-head { margin-bottom: 8px; }
-.split-panel h3 { margin: 0; flex: 1; font-size: 15.5px; font-weight: 800; }
-.split-panel .count-pill { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 800; background: var(--navy-tint); color: var(--navy-deep); white-space: nowrap; }
-/* Drawer: the Add Number form lives INSIDE the burger menu, below the
-   nav links. The nav scrolls, so the form is always reachable. */
-.drawer-nav { flex: 1 1 auto; min-height: 0; }
-.drawer-add { border-top: 1px solid var(--border-soft); margin-top: 12px; padding-top: 14px; }
-.drawer-add h3 { margin: 0 0 4px; font-size: 15.5px; font-weight: 800; }
-.drawer-add p { margin: 0 0 8px; color: var(--muted); font-size: 13.5px; }
-.drawer-add textarea { width: 100%; min-height: 96px; }
-.drawer-add button { width: 100%; }
-.drawer-add .muted { font-size: 13px; }
-.section-note { margin: 0 0 10px; }
-.link-like { background: none; border: 0; padding: 0; margin: 0; color: var(--navy); font: inherit; font-weight: 700; cursor: pointer; box-shadow: none; text-decoration: underline; }
-.link-like:hover { filter: none; }
-/* Logout note (2026-11-26): WHEN + WHY a link died, from the overview's
-   lastLogout — surfaced, never recomputed. */
-.logout-note { display: block; color: #8a4b00; font-size: 13.5px; line-height: 1.5; margin-top: 2px; word-break: break-word; }
-.logout-note b { color: #8a4b00; }
-/* Bot chats (2026-11-26): WhatsApp-style conversation view for ONE
-   business's BOT chats only — never the user's personal WhatsApp. */
-.chat-layout { display: grid; grid-template-columns: 1fr; gap: 12px; }
-@media (min-width: 720px) { .chat-layout { grid-template-columns: 300px 1fr; } }
-.chat-list { border: 1px solid var(--border); border-radius: 16px; background: #ffffff; overflow: hidden; min-width: 0; }
-.chat-list-item { display: block; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--border-soft); padding: 12px 14px; cursor: pointer; box-shadow: none; font: inherit; }
-.chat-list-item:last-child { border-bottom: 0; }
-.chat-list-item:hover { background: var(--navy-tint); filter: none; }
-.chat-list-item.active { background: var(--navy-tint); }
-.chat-list-item b { display: block; font-size: 15px; line-height: 1.35; word-break: break-word; color: var(--navy-deep); }
-.chat-list-item .chat-preview { display: block; color: var(--muted); font-size: 13.5px; line-height: 1.45; margin-top: 2px; word-break: break-word; }
-.chat-list-item .chat-meta { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
-.chat-thread { border: 1px solid var(--border); border-radius: 16px; background: #f4f6fb; padding: 14px; min-width: 0; min-height: 240px; }
-.chat-thread-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
-.chat-thread-head b { flex: 1; font-size: 15.5px; word-break: break-word; }
-.chat-bubble { max-width: 78%; padding: 9px 12px; border-radius: 14px; margin: 0 0 8px; font-size: 14.5px; line-height: 1.5; word-break: break-word; white-space: pre-wrap; }
-.chat-bubble.in { background: #ffffff; border: 1px solid var(--border); border-top-left-radius: 4px; margin-right: auto; }
-.chat-bubble.out { background: var(--navy); color: #ffffff; border-top-right-radius: 4px; margin-left: auto; }
-.chat-bubble .chat-time { display: block; font-size: 11.5px; margin-top: 3px; opacity: .75; }
-.chat-bubble.in .chat-time { color: var(--muted); opacity: 1; }
-</style>
+<link rel="stylesheet" href="/style.css?v=20261213">
 </head>
 <body>
 <header class="topbar">

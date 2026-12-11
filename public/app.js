@@ -447,7 +447,7 @@ async function loadSettings() {
       } else { gu.value = 'seconds'; gv.value = ''; }
     }
     if (has('settingsLeadWhatsapp')) $('settingsLeadWhatsapp').value = b.leadWhatsapp || '';
-    renderDoNotReplyAccounts(d.accounts || d.linkedNumbers || []);
+    renderDoNotReply(b.doNotReply);
   } catch (e) { /* settings could not be loaded — fields stay blank */ }
 }
 async function saveSettings() {
@@ -485,63 +485,55 @@ async function saveSettings() {
   }
 }
 
-// --- Do not reply (Settings, Campaigns v2) ------------------------------
-// Per linked account: messages from these numbers get no reply on
-// that number. The list lives in memory until Save posts the whole
-// list to /accounts/:phone/do-not-reply. Digits only, client-side.
-let doNotReplyLists = {}; // { accountPhone: [digits, ...] }
-function renderDoNotReplyAccounts(accounts) {
-  const wrap = $('doNotReplyAccounts');
+// --- Do not reply (Settings, global list) -----------------------------
+// ONE shared list for the whole business (2026-12-11, Zaib): once a
+// number is on it, no linked account replies to it, whichever number
+// the message arrives on. Add/remove saves the whole list at once to
+// /do-not-reply. Digits only, client-side.
+let doNotReplyList = []; // [digits, ...]
+function renderDoNotReply(list) {
+  doNotReplyList = (Array.isArray(list) ? list : []).map((x) => String(x).replace(/\D/g, '')).filter(Boolean);
+  const wrap = $('doNotReplyList');
   if (!wrap) return;
-  const list = (Array.isArray(accounts) ? accounts : []).filter((a) => a && a.phone);
-  if (!list.length) {
-    wrap.innerHTML = '<p class="muted empty-note">No numbers linked yet — link one on the Connect page first.</p>';
+  // Wire the add controls once: they live in settings.html, outside
+  // this container, so re-rendering the list never rebinds them.
+  const btn = $('doNotReplyAddBtn');
+  if (btn && !btn.dataset.dnrBound) {
+    btn.dataset.dnrBound = '1';
+    btn.addEventListener('click', dnrAdd);
+    const input = $('doNotReplyAddInput');
+    if (input) input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); dnrAdd(); } });
+  }
+  if (!doNotReplyList.length) {
+    wrap.innerHTML = '<p class="muted">No numbers listed — the bot replies to everyone.</p>';
     return;
   }
-  wrap.innerHTML = list.map((a) => {
-    const phone = String(a.phone).replace(/\D/g, '');
-    if (!doNotReplyLists[phone]) doNotReplyLists[phone] = Array.isArray(a.doNotReply) ? a.doNotReply.map((x) => String(x).replace(/\D/g, '')).filter(Boolean) : [];
-    const items = doNotReplyLists[phone];
-    return '<div class="dnr-account"><h3>' + esc(phone) + '</h3>'
-      + '<p class="muted">Messages from these numbers get no reply on this number — your own numbers, for example.</p>'
-      + '<div class="gap-row"><input id="dnrInput-' + esc(phone) + '" inputmode="tel" autocomplete="off" placeholder="Phone or LID" aria-label="Number not to reply to on ' + esc(phone) + '">'
-      + '<button class="small secondary" type="button" onclick="dnrAdd(\'' + esc(phone) + '\')">Add</button></div>'
-      + '<div id="dnrList-' + esc(phone) + '">' + dnrListHtml(phone) + '</div>'
-      + '<button class="small" type="button" onclick="saveDoNotReply(\'' + esc(phone) + '\')">Save</button></div>';
-  }).join('');
+  wrap.innerHTML = '<ul>' + doNotReplyList.map((n, i) => '<li>' + esc(n) + ' <button class="small secondary" type="button" onclick="dnrRemove(' + i + ')">Remove</button></li>').join('') + '</ul>';
 }
-function dnrListHtml(phone) {
-  const items = doNotReplyLists[phone] || [];
-  if (!items.length) return '<p class="muted">No numbers listed — this number replies to everyone.</p>';
-  return '<ul>' + items.map((n, i) => '<li>' + esc(n) + ' <button class="small secondary" type="button" onclick="dnrRemove(\'' + esc(phone) + '\', ' + i + ')">Remove</button></li>').join('') + '</ul>';
-}
-function dnrAdd(phone) {
-  const input = document.getElementById('dnrInput-' + phone);
+function dnrAdd() {
+  const input = $('doNotReplyAddInput');
   const digits = input ? String(input.value || '').replace(/\D/g, '') : '';
   if (!digits) { toast('Enter a phone number or LID first.'); return; }
-  if (!doNotReplyLists[phone]) doNotReplyLists[phone] = [];
-  if (doNotReplyLists[phone].includes(digits)) { toast('That number is already listed.'); return; }
-  doNotReplyLists[phone].push(digits);
+  if (doNotReplyList.includes(digits)) { toast('That number is already listed.'); return; }
+  doNotReplyList.push(digits);
   if (input) input.value = '';
-  const el = document.getElementById('dnrList-' + phone);
-  if (el) el.innerHTML = dnrListHtml(phone);
+  renderDoNotReply(doNotReplyList);
+  saveDoNotReply();
 }
-function dnrRemove(phone, idx) {
-  if (!doNotReplyLists[phone]) return;
-  doNotReplyLists[phone].splice(idx, 1);
-  const el = document.getElementById('dnrList-' + phone);
-  if (el) el.innerHTML = dnrListHtml(phone);
+function dnrRemove(idx) {
+  doNotReplyList.splice(idx, 1);
+  renderDoNotReply(doNotReplyList);
+  saveDoNotReply();
 }
-async function saveDoNotReply(phone) {
+async function saveDoNotReply() {
   try {
-    const d = await apiJson(api('/accounts/' + encodeURIComponent(phone) + '/do-not-reply'), {
+    const d = await apiJson(api('/do-not-reply'), {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ numbers: doNotReplyLists[phone] || [] }),
+      body: JSON.stringify({ numbers: doNotReplyList }),
     });
-    if (Array.isArray(d.doNotReply)) doNotReplyLists[phone] = d.doNotReply.map((x) => String(x).replace(/\D/g, '')).filter(Boolean);
-    const el = document.getElementById('dnrList-' + phone);
-    if (el) el.innerHTML = dnrListHtml(phone);
-    toast('Do-not-reply list saved for ' + phone + '.');
+    if (Array.isArray(d.doNotReply)) doNotReplyList = d.doNotReply.map((x) => String(x).replace(/\D/g, '')).filter(Boolean);
+    renderDoNotReply(doNotReplyList);
+    toast('Do-not-reply list saved.');
   } catch (e) { toast('Could not save: ' + e.message); }
 }
 
