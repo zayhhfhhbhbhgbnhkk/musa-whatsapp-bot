@@ -316,7 +316,15 @@ function ensureAccounts(business) {
   const seen = new Set();
   business.accounts = business.accounts
     .filter((a) => a && a.phone)
-    .map((a) => ({ ...a, phone: String(a.phone).replace(/\D/g, ''), linked: a.linked === true, linkedAt: a.linkedAt || null }))
+    .map((a) => {
+      const dnr = (Array.isArray(a.doNotReply) ? a.doNotReply : []).map((v) => {
+        let d = String(v || '').replace(/\D/g, '');
+        if (d.length === 11 && d.startsWith('03')) d = '92' + d.slice(1);
+        else if (d.length === 10 && d.startsWith('3')) d = '92' + d;
+        return d;
+      }).filter(Boolean);
+      return { ...a, phone: String(a.phone).replace(/\D/g, ''), linked: a.linked === true, linkedAt: a.linkedAt || null, doNotReply: [...new Set(dnr)] };
+    })
     .filter((a) => { if (!a.phone || seen.has(a.phone)) return false; seen.add(a.phone); return true; });
   return business.accounts;
 }
@@ -511,6 +519,10 @@ function accountStatus(business, phone) {
     linkedAt: (entry && entry.linkedAt) || null,
     pairingCode: session.pairingCode || null,
     pairingExpiresAt: session.pairingExpiresAt || null,
+    // Do-not-reply list (Campaigns v2, 2026-12-11): digit strings
+    // this account never answers — carried in /status so the board
+    // can show and edit it.
+    doNotReply: Array.isArray(entry && entry.doNotReply) ? entry.doNotReply.slice() : [],
   };
 }
 
@@ -1375,6 +1387,39 @@ async function handleIncoming(businessId, phone, sock, msg) {
   // log again when the reply actually leaves, so the next customer
   // message leaves a complete trail in the Railway logs.
   console.log('Incoming customer message from', fromJid, 'type', Object.keys(msg.message || {}).join(','));
+  // DO-NOT-REPLY GATE (Campaigns v2, 2026-12-11): numbers on this
+  // receiving account's doNotReply list are never answered — no
+  // reply, no lead saved, no brain processing, no conversation or
+  // activity record. A @s.whatsapp.net sender matches by its own
+  // digits; a @lid sender matches by BOTH its mapped phone digits
+  // (business.lidToPhone) AND its raw LID digits, so a blocked
+  // customer stays blocked whichever identity Baileys delivers.
+  // The list is per ACCOUNT: blocking on A never blocks B.
+  {
+    // Entries are stored in canonical digit form (see the
+    // do-not-reply route), but normalize here too — the same local
+    // 03... -> 92... rule — so an entry stored by any older path
+    // still matches the incoming JID's digits.
+    const toDigits = (v) => {
+      let d = String(v || '').replace(/\D/g, '');
+      if (d.length === 11 && d.startsWith('03')) d = '92' + d.slice(1);
+      else if (d.length === 10 && d.startsWith('3')) d = '92' + d;
+      return d;
+    };
+    const blocked = new Set((account.doNotReply || []).map(toDigits).filter(Boolean));
+    const identities = [];
+    if (fromJid.endsWith('@s.whatsapp.net')) identities.push(fromJid.split('@')[0].replace(/\D/g, ''));
+    if (fromJid.endsWith('@lid')) {
+      const lidUser = fromJid.split('@')[0].replace(/\D/g, '');
+      identities.push(lidUser);
+      const mapped = business.lidToPhone && business.lidToPhone[lidUser];
+      if (mapped) identities.push(String(mapped).replace(/\D/g, ''));
+    }
+    if (identities.some((idn) => idn && blocked.has(idn))) {
+      console.log('Skipping reply to do-not-reply', fromJid, 'on', clean);
+      return;
+    }
+  }
   // The customer's WhatsApp name + whether the chat is LID-addressed
   // (2026-11-21, Zaib): a LID is a long numeric ID, not a phone number
   // — the lead must show the real name and never a fake number.

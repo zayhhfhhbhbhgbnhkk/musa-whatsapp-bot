@@ -39,7 +39,20 @@ function defaultBusiness(id) {
     media: [], // { id, kind: 'image'|'video'|'audio', filename, originalName, caption, useFor, ownerNote, description, analyzedAt }
     brainMemory: [], // Brain Chat conversation: { role: 'owner'|'brain', text, at }
     brainSummary: null, // distilled understanding: { name, category, services, prices, deals, location, contact }
-    campaigns: [], // Bulk Messages: { id, type: 'send'|'draft', message, numbers: [{phone, status, error}], status, createdAt, sentCount, failedCount }
+    campaigns: [], // Bulk Messages: { id, type: 'send'|'draft', kind, name, message, numbers: [{phone, status, error, sentVia, message, leadId, sentAt}], sendFrom, gapSeconds, gapUnit, saveAsClients, status, createdAt, sentCount, failedCount }
+    // Clients (Campaigns v2, 2026-12-11): one record per successful
+    // campaign send — { id, name: 'Client N', phone, campaignId,
+    // campaignName, message, sentAt }. clientCounter is the single
+    // persistent counter the names come from; it never resets.
+    clients: [],
+    clientCounter: 0,
+    // Campaign leads (Campaigns v2, 2026-12-11): imported from the
+    // leads board / uploaded / added by hand — { id, boardId, name,
+    // phone, message, usedBy: [sender digits], consumed, source:
+    // 'board'|'upload'|'manual', createdAt }. A lead is one-use per
+    // sender: usedBy tracks which senders already sent it, and
+    // consumed is true once every currently-linked sender has.
+    campaignLeads: [],
     linked: false,
     linkedAt: null,
     // Multi-account (2026-11-26): one business can link MULTIPLE
