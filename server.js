@@ -250,11 +250,35 @@ function adminTokenOk(req) {
   return activity.activityTokenMatches(owner, String(req.query.t || ''));
 }
 
+// Numbers held by ANY business as an account phone, business.phone or
+// a claimed number — shared by GET /available and POST /claim-many, so
+// both agree on what "available" means. A number linked as an account
+// without a pool claim (e.g. 923217826199) is held too and must never
+// be offered or handed out.
+function heldPoolPhones() {
+  const held = new Set();
+  for (const b of store.listBusinesses()) {
+    for (const v of [b.phone, b.claimedPhone, ...(Array.isArray(b.claimedPhones) ? b.claimedPhones : [])]) {
+      const d = String(v || '').replace(/\D/g, '');
+      if (d) held.add(d);
+    }
+    for (const a of (Array.isArray(b.accounts) ? b.accounts : [])) {
+      const d = String((a && a.phone) || '').replace(/\D/g, '');
+      if (d) held.add(d);
+    }
+  }
+  return held;
+}
+
 // Numbers still free to claim, in the order they were added. No token:
-// the Connect page needs this list to offer a claim.
+// the Connect page needs this list to offer a claim. A number held by
+// ANY business as an account phone, business.phone or a claimed
+// number is NEVER available — a number linked as an account without a
+// pool claim (e.g. 923217826199) must not show up here.
 app.get('/api/pool/available', (req, res) => {
   const pool = numberPool.loadPool();
-  res.json({ available: (pool.numbers || []).filter((n) => n.status === 'available').map((n) => n.phone) });
+  const held = heldPoolPhones();
+  res.json({ available: (pool.numbers || []).filter((n) => n.status === 'available' && !held.has(String(n.phone || '').replace(/\D/g, ''))).map((n) => n.phone) });
 });
 
 // Which number this business claimed (if any), and its own number.
@@ -276,6 +300,25 @@ app.post('/api/business/:id/pool/claim', (req, res) => {
   numberPool.savePool(pool);
   store.saveBusiness(business);
   res.json({ ok: true, phone: result.phone, claimedPhone: result.phone, claimedPhones: business.claimedPhones || [result.phone] });
+});
+
+// Claim up to `count` pool numbers at once, in pool order (2026-12-11).
+// Fewer available than requested still succeeds with what exists
+// (claimed.length < requested); a bad count is a 400.
+app.post('/api/business/:id/pool/claim-many', (req, res) => {
+  const id = businessId(req);
+  const pool = numberPool.loadPool();
+  const business = store.getBusiness(id);
+  // The held set is passed in so claimNumbers never hands out a number
+  // another business already holds (e.g. linked as an account without
+  // a pool claim) and the returned `available` agrees with GET
+  // /available (2026-12-11, BUG-1: the raw pool-status count included
+  // held numbers and disagreed with GET /available).
+  const result = numberPool.claimNumbers(pool, business, (req.body || {}).count, [...heldPoolPhones()]);
+  if (!result.ok) return res.status(400).json({ error: result.error });
+  numberPool.savePool(pool);
+  store.saveBusiness(business);
+  res.json({ ok: true, claimed: result.claimed, claimedPhones: business.claimedPhones || [], available: result.available });
 });
 
 // User release (2026-11-26, Zaib): a business releases ONE of its own
@@ -525,11 +568,22 @@ app.post('/api/admin/business/:id/accounts/:phone/remove', (req, res, next) => {
 app.post('/api/business/:id/settings', (req, res) => {
   const id = businessId(req);
   const business = store.getBusiness(id);
-  const { name, prompt, leadEmail, leadWhatsapp, replyDelaySeconds } = req.body || {};
+  const { name, prompt, leadEmail, leadWhatsapp, replyDelaySeconds, bulkGapSeconds } = req.body || {};
   if (name !== undefined) business.name = String(name);
   if (prompt !== undefined) business.prompt = String(prompt);
   if (leadEmail !== undefined) business.leadEmail = String(leadEmail).trim();
   if (leadWhatsapp !== undefined) business.leadWhatsapp = String(leadWhatsapp).replace(/\s/g, '');
+  // Global bulk gap (2026-12-11): seconds between bulk sends for this
+  // business, 5–3600. Empty / null clears it back to the 8–15s random
+  // pacing (bulkGapSeconds null). Anything else is ignored.
+  if (bulkGapSeconds !== undefined) {
+    if (bulkGapSeconds === null || String(bulkGapSeconds).trim() === '') {
+      business.bulkGapSeconds = null;
+    } else {
+      const n = Number(bulkGapSeconds);
+      if (Number.isFinite(n)) business.bulkGapSeconds = Math.min(3600, Math.max(5, Math.round(n)));
+    }
+  }
   // Reply delay (2026-12-10, Zaib): seconds the brain waits after a
   // customer's message before replying, 0–600. Non-numbers are
   // ignored; out-of-range numbers are clamped, never an error.
@@ -852,8 +906,23 @@ app.post('/api/business/:id/media/:mediaId/describe', async (req, res) => {
 });
 
 // --- 5. Leads ---
+// A LID lead whose number has since been learned (business.lidToPhone)
+// is enriched at READ time only: the stored lead is never mutated.
 app.get('/api/business/:id/leads', (req, res) => {
-  res.json({ leads: store.listLeads(businessId(req)) });
+  const id = businessId(req);
+  const business = (store.listBusinesses() || []).find((b) => b && b.id === id) || null;
+  const lidToPhone = (business && business.lidToPhone) || {};
+  const leads = store.listLeads(id).map((lead) => {
+    if (lead.numberIsLid && lead.rawJid) {
+      const phone = lidToPhone[String(lead.rawJid).split('@')[0]];
+      if (phone) {
+        const digits = String(phone).replace(/^\+/, '').replace(/\D/g, '');
+        if (digits) return { ...lead, customerNumber: '+' + digits, numberIsLid: false };
+      }
+    }
+    return lead;
+  });
+  res.json({ leads });
 });
 
 // Create a lead manually — real data only, no dummy defaults.
@@ -879,8 +948,8 @@ app.post('/api/business/:id/leads', (req, res) => {
   res.status(201).json({ lead });
 });
 
-// Confirm a lead: mark confirmed + forward to saved email AND saved WhatsApp.
-// Graceful fallback: if Resend key / session is missing, the lead is still
+// Confirm a lead: mark confirmed + forward to the saved WhatsApp number.
+// Graceful fallback: if no session is linked, the lead is still
 // marked confirmed and the reason is returned in forwardLog.
 app.post('/api/business/:id/leads/:leadId/confirm', async (req, res) => {
   const id = businessId(req);
@@ -897,8 +966,9 @@ app.post('/api/business/:id/leads/:leadId/confirm', async (req, res) => {
 // Business ID only, like the rest of the board.
 // SAFETY: bulk sending can get a number flagged by WhatsApp, so sends
 // are paced 8–15 seconds apart (random) by default — or the exact gap
-// the owner picks (5 seconds to 60 minutes, seconds or minutes) — the
-// owner must confirm consent, and nothing ever starts on its own.
+// the owner picks in Business Settings (bulkGapSeconds, 5 seconds to
+// 60 minutes) — the owner must confirm consent, and nothing ever
+// starts on its own.
 // There is NO cap on how many numbers a campaign can carry (Zaib,
 // 2026-11-21 — unlimited).
 // Draft campaigns send NOTHING:
@@ -920,14 +990,17 @@ function liveCampaignSenders(business, campaign) {
   return candidates.filter((p) => live.has(p));
 }
 
-// Validate the sender + gap settings shared by campaign create and the
+// Validate the sender settings shared by campaign create and the
 // settings endpoint. sendFrom: 'primary' (default), 'all', or a phone
-// that is one of the business's accounts. gapValue + gapUnit convert to
-// canonical gapSeconds (null = the 8–15s random pacing). `current` is
-// the campaign being edited (settings) or null (create): fields the
-// body does not carry keep their current value, and a gapValue sent as
-// an empty string CLEARS the custom gap back to the default pacing.
-// Returns { sendFrom, gapSeconds, gapUnit } or { error }.
+// that is one of the business's accounts. Per-campaign gap control was
+// REMOVED (2026-12-11): gapValue / gapSeconds in the body are ignored
+// and every campaign gets gapSeconds null — the runner paces with the
+// business's bulkGapSeconds (or the 8–15s random pacing when null).
+// `current` is the campaign being edited (settings) or null (create):
+// fields the body does not carry keep their current value. gapUnit
+// stays on the record for backward compat with old records ('seconds'
+// for new campaigns). Returns { sendFrom, gapSeconds, gapUnit } or
+// { error }.
 function parseCampaignSettings(business, body, current) {
   const b = body || {};
   let sendFrom = (current && current.sendFrom) || 'primary';
@@ -944,19 +1017,8 @@ function parseCampaignSettings(business, body, current) {
       sendFrom = digits;
     }
   }
-  let gapSeconds = (current && typeof current.gapSeconds === 'number') ? current.gapSeconds : null;
-  let gapUnit = (current && current.gapUnit) || 'seconds';
-  if (b && Object.prototype.hasOwnProperty.call(b, 'gapValue')) {
-    gapUnit = b.gapUnit === 'minutes' ? 'minutes' : 'seconds';
-    const parsed = bulk.parseGap(b.gapValue, gapUnit);
-    if (parsed.error) return { error: parsed.error };
-    gapSeconds = parsed.seconds;
-  } else if (b && Object.prototype.hasOwnProperty.call(b, 'gapSeconds')) {
-    const parsed = bulk.parseGap(b.gapSeconds, 'seconds');
-    if (parsed.error) return { error: parsed.error };
-    gapSeconds = parsed.seconds;
-    gapUnit = 'seconds';
-  }
+  const gapSeconds = null;
+  const gapUnit = (current && current.gapUnit) || 'seconds';
   return { sendFrom, gapSeconds, gapUnit };
 }
 
@@ -1003,13 +1065,15 @@ async function runCampaign(businessId, campaignId) {
       if (!campaign || campaign.type !== 'send' || campaign.status !== 'running') return;
       let n = campaign.numbers.find((x) => x.status === 'pending');
       if (!n) break;
-      // Pacing: the campaign's own gap when set (exactly gapSeconds
-      // between sends), else the 8–15 random seconds. The first number
-      // goes out immediately. waitPaced sleeps in 1s slices, so Stop
-      // still takes effect within ~1s even on a 60-minute gap.
+      // Pacing (2026-12-11): the business's global bulkGapSeconds when
+      // set, else the 8–15 random seconds. The campaign's own
+      // gapSeconds is IGNORED — per-campaign gap control was removed.
+      // The first number goes out immediately. waitPaced sleeps in 1s
+      // slices, so Stop still takes effect within ~1s even on a
+      // 60-minute gap.
       if (!first) {
-        const gap = (typeof campaign.gapSeconds === 'number' && campaign.gapSeconds > 0)
-          ? campaign.gapSeconds
+        const gap = (typeof business.bulkGapSeconds === 'number' && business.bulkGapSeconds > 0)
+          ? business.bulkGapSeconds
           : (8 + Math.floor(Math.random() * 8));
         if (!(await waitPaced(gap))) return;
         // Re-read after the wait: a Stop may have landed mid-wait, and
@@ -1098,8 +1162,9 @@ app.post('/api/business/:id/campaigns', (req, res) => {
     if (!item) return res.status(400).json({ error: 'Attachment not found — upload the picture, video or voice note first' });
     mediaId = item.id; mediaKind = item.kind; mediaName = item.originalName || item.filename;
   }
-  // Sender + gap (2026-12-10, Zaib): which number(s) send, and how
-  // long to wait between sends. Defaults keep the old behaviour:
+  // Sender (2026-12-10, Zaib): which number(s) send. The gap between
+  // sends is the business's global bulkGapSeconds (Business Settings),
+  // not a per-campaign setting. Defaults keep the old behaviour:
   // primary number, 8–15s random pacing.
   const settings = parseCampaignSettings(business, b, null);
   if (settings.error) return res.status(400).json({ error: settings.error });
@@ -1151,16 +1216,16 @@ app.post('/api/business/:id/campaigns/:campaignId/start', (req, res) => {
   campaign.status = 'running';
   store.saveBusiness(business);
   // Fire and forget — the runner paces sends (8–15s by default, or the
-  // campaign's own gap) and records each result.
+  // business's global bulkGapSeconds) and records each result.
   runCampaign(id, campaign.id);
   res.json({ status: 'running', campaign });
 });
 
-// Change a campaign's sender + gap while it is ready, paused or a
+// Change a campaign's sender while it is ready, paused or a
 // draft. A running or finished campaign cannot change mid-flight —
 // stop it first. Same validation as create; fields the body does not
-// carry keep their current value, and an empty gap clears the custom
-// gap back to the 8–15s default pacing.
+// carry keep their current value. (The gap is a global business
+// setting now, not a per-campaign setting.)
 app.post('/api/business/:id/campaigns/:campaignId/settings', (req, res) => {
   const id = businessId(req);
   const business = store.getBusiness(id);
@@ -1267,7 +1332,6 @@ app.listen(PORT, () => {
   console.log(`Musa WhatsApp Bot Platform running on http://localhost:${PORT}`);
   console.log('Dashboard: http://localhost:' + PORT + '/  (businessId defaults to musa-social-store)');
   if (!process.env.GEMINI_API_KEY) console.log('Note: GEMINI_API_KEY not set — customer replies use the facts fallback and Brain Chat confirms locally from the owner\'s own words (see src/ai.js fallbackReply / localBrainConfirmation)');
-  if (!process.env.RESEND_API_KEY) console.log('Note: RESEND_API_KEY not set — leads will be saved but no lead email will be sent until it is set in .env');
   // One-time pool-history migration (2026-11-23): numbers uploaded before
   // history tracking existed (the live pool already holds 100) get one
   // seed history entry, so the dashboard's "numbers uploaded" card is
