@@ -76,8 +76,27 @@ function defaultBusiness(id) {
     // this business. null = the 8–15s random pacing. Per-campaign gap
     // control was removed — campaigns no longer carry their own gap.
     bulkGapSeconds: null,
+    // Global do-not-reply (2026-12-11, Zaib — supersedes the
+    // per-account lists): ONE shared list for the whole business.
+    // Once a number is on it, NO linked account replies to it,
+    // whichever number the message arrives on. Digit strings in
+    // canonical form (see number-pool.normalizePoolPhone). Unlimited.
+    doNotReply: [],
     createdAt: new Date().toISOString(),
   };
+}
+
+// Same rules as number-pool.normalizePoolPhone (kept local here on
+// purpose: number-pool requires this store, so requiring it back
+// would be a circular import — store.DATA_DIR is undefined at that
+// point and the pool file path breaks). Strip non-digits, turn a
+// Pakistani local number into international form, junk drops out.
+function normalizeDnrPhone(v) {
+  let d = String(v || '').replace(/\D/g, '');
+  if (d.length === 11 && d.startsWith('03')) d = '92' + d.slice(1);
+  else if (d.length === 10 && d.startsWith('3')) d = '92' + d;
+  if (!d || d.length < 10 || d.length > 15) return '';
+  return d;
 }
 
 function getBusiness(id) {
@@ -87,6 +106,28 @@ function getBusiness(id) {
     all[id] = defaultBusiness(id);
     writeJson(STORE_FILE, all);
   }
+  // One-time migration (2026-12-11): do-not-reply was per-account
+  // (accounts[].doNotReply) and is now ONE global business list.
+  // Merge every surviving per-account entry into business.doNotReply
+  // (normalized + deduped) so nothing already blocked is lost, then
+  // drop the per-account fields — nothing reads them any more. Runs
+  // on every load but only writes when something actually migrated.
+  const b = all[id];
+  let migrated = false;
+  if (!Array.isArray(b.doNotReply)) { b.doNotReply = []; migrated = true; }
+  const seen = new Set(b.doNotReply.map((v) => String(v || '').replace(/\D/g, '')).filter(Boolean));
+  if (Array.isArray(b.accounts)) {
+    for (const a of b.accounts) {
+      if (!a || !Array.isArray(a.doNotReply)) continue;
+      for (const raw of a.doNotReply) {
+        const d = normalizeDnrPhone(raw);
+        if (d && !seen.has(d)) { seen.add(d); b.doNotReply.push(d); migrated = true; }
+      }
+      delete a.doNotReply;
+      migrated = true;
+    }
+  }
+  if (migrated) writeJson(STORE_FILE, all);
   return all[id];
 }
 

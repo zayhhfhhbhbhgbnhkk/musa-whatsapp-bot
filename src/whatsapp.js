@@ -317,16 +317,25 @@ function ensureAccounts(business) {
   business.accounts = business.accounts
     .filter((a) => a && a.phone)
     .map((a) => {
-      const dnr = (Array.isArray(a.doNotReply) ? a.doNotReply : []).map((v) => {
-        let d = String(v || '').replace(/\D/g, '');
-        if (d.length === 11 && d.startsWith('03')) d = '92' + d.slice(1);
-        else if (d.length === 10 && d.startsWith('3')) d = '92' + d;
-        return d;
-      }).filter(Boolean);
-      return { ...a, phone: String(a.phone).replace(/\D/g, ''), linked: a.linked === true, linkedAt: a.linkedAt || null, doNotReply: [...new Set(dnr)] };
+      return { ...a, phone: String(a.phone).replace(/\D/g, ''), linked: a.linked === true, linkedAt: a.linkedAt || null };
     })
     .filter((a) => { if (!a.phone || seen.has(a.phone)) return false; seen.add(a.phone); return true; });
   return business.accounts;
+}
+
+// The GLOBAL do-not-reply list (2026-12-11, Zaib — supersedes the
+// per-account lists): one shared list for the whole business, stored
+// on business.doNotReply. Returns the canonical digit strings as a
+// Set, normalizing defensively (local 03... -> 92...) so an entry
+// stored by any older path still matches.
+function globalDoNotReply(business) {
+  const toDigits = (v) => {
+    let d = String(v || '').replace(/\D/g, '');
+    if (d.length === 11 && d.startsWith('03')) d = '92' + d.slice(1);
+    else if (d.length === 10 && d.startsWith('3')) d = '92' + d;
+    return d;
+  };
+  return new Set((Array.isArray(business && business.doNotReply) ? business.doNotReply : []).map(toDigits).filter(Boolean));
 }
 
 function accountFor(business, phone) {
@@ -519,10 +528,6 @@ function accountStatus(business, phone) {
     linkedAt: (entry && entry.linkedAt) || null,
     pairingCode: session.pairingCode || null,
     pairingExpiresAt: session.pairingExpiresAt || null,
-    // Do-not-reply list (Campaigns v2, 2026-12-11): digit strings
-    // this account never answers — carried in /status so the board
-    // can show and edit it.
-    doNotReply: Array.isArray(entry && entry.doNotReply) ? entry.doNotReply.slice() : [],
   };
 }
 
@@ -1387,26 +1392,16 @@ async function handleIncoming(businessId, phone, sock, msg) {
   // log again when the reply actually leaves, so the next customer
   // message leaves a complete trail in the Railway logs.
   console.log('Incoming customer message from', fromJid, 'type', Object.keys(msg.message || {}).join(','));
-  // DO-NOT-REPLY GATE (Campaigns v2, 2026-12-11): numbers on this
-  // receiving account's doNotReply list are never answered — no
-  // reply, no lead saved, no brain processing, no conversation or
-  // activity record. A @s.whatsapp.net sender matches by its own
-  // digits; a @lid sender matches by BOTH its mapped phone digits
+  // DO-NOT-REPLY GATE (global, 2026-12-11, Zaib — supersedes the
+  // per-account lists): numbers on the business's ONE shared
+  // doNotReply list are never answered by ANY account — no reply, no
+  // lead saved, no brain processing, no conversation or activity
+  // record. A @s.whatsapp.net sender matches by its own digits; a
+  // @lid sender matches by BOTH its mapped phone digits
   // (business.lidToPhone) AND its raw LID digits, so a blocked
   // customer stays blocked whichever identity Baileys delivers.
-  // The list is per ACCOUNT: blocking on A never blocks B.
   {
-    // Entries are stored in canonical digit form (see the
-    // do-not-reply route), but normalize here too — the same local
-    // 03... -> 92... rule — so an entry stored by any older path
-    // still matches the incoming JID's digits.
-    const toDigits = (v) => {
-      let d = String(v || '').replace(/\D/g, '');
-      if (d.length === 11 && d.startsWith('03')) d = '92' + d.slice(1);
-      else if (d.length === 10 && d.startsWith('3')) d = '92' + d;
-      return d;
-    };
-    const blocked = new Set((account.doNotReply || []).map(toDigits).filter(Boolean));
+    const blocked = globalDoNotReply(business);
     const identities = [];
     if (fromJid.endsWith('@s.whatsapp.net')) identities.push(fromJid.split('@')[0].replace(/\D/g, ''));
     if (fromJid.endsWith('@lid')) {
@@ -1931,4 +1926,4 @@ async function removeAccount(businessId, phone) {
   return clean;
 }
 
-module.exports = { requestPairingCode, getSession, sendText, sendTextViaAny, disconnect, removeAccount, pairingVerdictFromFrame, handleIncoming, humanDelayMs, sendHumanLike, startTyping, beginTypingAfterReadPause, waitForMinTyping, READ_PAUSE_MS, MIN_TYPING_MS, MAX_REPLY_WAIT_MS, normalizeReplyDelay, replyDelayMs, MAX_REPLY_DELAY_MS, receiptStatusName, replyJidFor, alternateJidFor, isConfirmedOrder, teamLineFor, findAgreedPrice, isLiveLinked, liveSenderPhones, restoreLinkedSessions, scheduleReconnect, markSocketDead, isConnectionDeadError, isBadRequestError, isBaileysSendRetryError, endPreviousSocket, waitForLiveSocket, reconnectDelayMs, checkSocketLiveness, clearReconnect, sessions, reconnectAttempts, reconnectTimers, pairingInFlight, resetBrokenSession, wrapDecryptForSessionReset, sessionIdForJid, SESSION_RESET_MIN_GAP_MS, lastSessionReset, sessionKey, authDir, resolveAuthDir, wipeAccountAuthDir, ensureAccounts, accountFor, ensureAccount, primaryPhone, setAccountLinked, syncPrimaryLinkFields, resolveAccountPhone, recordLogout, accountStatus, accountsStatus, restorableAccounts, attachHandlers, isRegistered };
+module.exports = { requestPairingCode, getSession, sendText, sendTextViaAny, disconnect, removeAccount, pairingVerdictFromFrame, handleIncoming, globalDoNotReply, humanDelayMs, sendHumanLike, startTyping, beginTypingAfterReadPause, waitForMinTyping, READ_PAUSE_MS, MIN_TYPING_MS, MAX_REPLY_WAIT_MS, normalizeReplyDelay, replyDelayMs, MAX_REPLY_DELAY_MS, receiptStatusName, replyJidFor, alternateJidFor, isConfirmedOrder, teamLineFor, findAgreedPrice, isLiveLinked, liveSenderPhones, restoreLinkedSessions, scheduleReconnect, markSocketDead, isConnectionDeadError, isBadRequestError, isBaileysSendRetryError, endPreviousSocket, waitForLiveSocket, reconnectDelayMs, checkSocketLiveness, clearReconnect, sessions, reconnectAttempts, reconnectTimers, pairingInFlight, resetBrokenSession, wrapDecryptForSessionReset, sessionIdForJid, SESSION_RESET_MIN_GAP_MS, lastSessionReset, sessionKey, authDir, resolveAuthDir, wipeAccountAuthDir, ensureAccounts, accountFor, ensureAccount, primaryPhone, setAccountLinked, syncPrimaryLinkFields, resolveAccountPhone, recordLogout, accountStatus, accountsStatus, restorableAccounts, attachHandlers, isRegistered };
