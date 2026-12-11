@@ -127,6 +127,35 @@ function markSocketDead(businessId, phone) {
 // terminated / was lost. Everything else — bad-request (400), rate
 // limits, an invalid jid, a timeout — is a per-send failure on a
 // live socket and must never schedule a reconnect.
+// A "bad-request" send failure (2026-12-11 08:07:35 PKT, Gondal):
+// Baileys throws Boom('bad-request', {data: 400}) when WhatsApp's
+// server answers a session fetch with <error code="400"
+// text="bad-request"/> (assertNodeErrorFree in
+// parseAndInjectE2ESessions). It is a per-send, per-address failure,
+// NOT a dead socket — retrying the same address is futile, and it
+// must never schedule a reconnect (see isConnectionDeadError).
+function isBadRequestError(e) {
+  if (!e) return false;
+  const code = (e.output && e.output.statusCode) || e.statusCode || e.data;
+  if (code === 400) return true;
+  return /bad-request/i.test(String((e && e.message) || ''));
+}
+
+// A Baileys send/retry error: the server answered a session fetch
+// with 400 bad-request (see isBadRequestError), or the socket died
+// mid-send (428 / Connection Closed). These surface as UNHANDLED
+// rejections from Baileys' own fire-and-forget retry path
+// (messages-recv sendRetryRequest -> requestPlaceholderResend ->
+// relayMessage -> assertSessions) — live incident 2026-12-10
+// 22:01:25 PKT killed the whole process that way. They must never
+// crash the bot again (see the unhandledRejection guard in
+// server.js); anything else still fails loud.
+function isBaileysSendRetryError(e) {
+  if (!e) return false;
+  if (isBadRequestError(e)) return true;
+  return isConnectionDeadError(e);
+}
+
 function isConnectionDeadError(e) {
   if (!e) return false;
   const code = (e.output && e.output.statusCode) || e.statusCode;
@@ -1304,6 +1333,29 @@ function replyJidFor(business, fromJid) {
   return phone ? phone + '@s.whatsapp.net' : fromJid;
 }
 
+// Alternate addressing for a send that failed with bad-request
+// (2026-12-11, Gondal): WhatsApp serves some users LID-only — their
+// phone number no longer fetches E2E sessions, so the server answers
+// 400 bad-request — while the LID address holds a working session
+// (and vice versa). When a send to one addressing fails with
+// bad-request, the other one is the only remaining route. Returns
+// the alternate JID or null when no mapping exists.
+function alternateJidFor(business, targetJid) {
+  if (!targetJid) return null;
+  const lidToPhone = (business && business.lidToPhone) || {};
+  if (targetJid.endsWith('@lid')) {
+    const phone = lidToPhone[targetJid.split('@')[0]];
+    return phone ? phone + '@s.whatsapp.net' : null;
+  }
+  if (targetJid.endsWith('@s.whatsapp.net')) {
+    const pn = targetJid.split('@')[0];
+    for (const [lidUser, phone] of Object.entries(lidToPhone)) {
+      if (String(phone) === pn) return lidUser + '@lid';
+    }
+  }
+  return null;
+}
+
 async function handleIncoming(businessId, phone, sock, msg) {
   if (!msg.message || msg.key.fromMe) return;
   const business = store.getBusiness(businessId);
@@ -1457,6 +1509,7 @@ async function handleIncoming(businessId, phone, sock, msg) {
   // (messages.update) can be matched to this exact reply.
   let replySent = false;
   let sentMsgId = null;
+  let sentJid = replyJid; // the address the reply actually went out on (the fallback below can change it)
   try {
     await sendHumanLike(sock, replyJid, reply.text, async () => {
       if (reply.mediaId) {
@@ -1504,6 +1557,27 @@ async function handleIncoming(businessId, phone, sock, msg) {
         replySent = true;
       } catch (e2) {
         console.error('Customer reply retry failed (no reconnect):', (e2 && e2.message) || e2);
+        // Bad-request on the routed address (2026-12-11, Gondal):
+        // the server refuses a session fetch for that addressing
+        // (LID-only user), while the alternate addressing holds a
+        // working session. Try it once — the reply must not vanish
+        // for an addressing choice. Text only, same as the retry.
+        if (isBadRequestError(e2)) {
+          const altJid = alternateJidFor(business, replyJid);
+          if (altJid) {
+            console.error('Customer reply bad-request on', replyJid, '— trying alternate address', altJid);
+            try {
+              await sendHumanLike(sock, altJid, reply.text, async () => {
+                const sent = await sock.sendMessage(altJid, { text: reply.text });
+                sentMsgId = sent && sent.key && sent.key.id;
+              });
+              replySent = true;
+              sentJid = altJid;
+            } catch (e3) {
+              console.error('Customer reply alternate-address send failed:', (e3 && e3.message) || e3);
+            }
+          }
+        }
       }
     } else {
       console.error('Customer reply send failed, reconnecting + retrying:', (e && e.message) || e);
@@ -1525,7 +1599,7 @@ async function handleIncoming(businessId, phone, sock, msg) {
       }
     }
   }
-  if (replySent) console.log('Reply sent to', fromJid, replyJid !== fromJid ? '(via ' + replyJid + ')' : '', sentMsgId ? '(id ' + sentMsgId + ')' : '');
+  if (replySent) console.log('Reply sent to', fromJid, sentJid !== fromJid ? '(via ' + sentJid + ')' : '', sentMsgId ? '(id ' + sentMsgId + ')' : '');
   else console.error('Reply NOT sent to', fromJid, '(send + retry both failed)');
   // Record the reply for the private activity page: short preview only,
   // delivery state 'sent' until a receipt advances it (see
@@ -1533,8 +1607,8 @@ async function handleIncoming(businessId, phone, sock, msg) {
   activity.recordActivity(businessId, {
     type: 'reply',
     from: fromJid,
-    to: replyJid,
-    via: replyJid !== fromJid,
+    to: sentJid,
+    via: sentJid !== fromJid,
     msgId: sentMsgId || null,
     preview: activity.activityPreview(reply.text),
     delivery: replySent ? 'sent' : 'failed',
@@ -1633,7 +1707,20 @@ async function sendText(businessId, jid, text, phone) {
   if (!isLiveLinked(businessId, phone)) {
     throw new Error('WhatsApp not linked for this business');
   }
-  return session.sock.sendMessage(jid, { text });
+  try {
+    return await session.sock.sendMessage(jid, { text });
+  } catch (e) {
+    // Bad-request on this addressing (see alternateJidFor): try the
+    // other addressing once. No mapping means no alternate — rethrow
+    // so the caller sees the original failure.
+    if (!isBadRequestError(e)) throw e;
+    let business = null;
+    try { business = store.getBusiness(businessId); } catch (_) { business = null; }
+    const altJid = alternateJidFor(business, jid);
+    if (!altJid) throw e;
+    console.error('sendText bad-request on', jid, '— trying alternate address', altJid);
+    return session.sock.sendMessage(altJid, { text });
+  }
 }
 
 // Lead-alert fallback (2026-12-10, Zaib): owner lead alerts must go out
@@ -1762,4 +1849,4 @@ async function removeAccount(businessId, phone) {
   return clean;
 }
 
-module.exports = { requestPairingCode, getSession, sendText, sendTextViaAny, disconnect, removeAccount, pairingVerdictFromFrame, handleIncoming, humanDelayMs, sendHumanLike, startTyping, beginTypingAfterReadPause, waitForMinTyping, READ_PAUSE_MS, MIN_TYPING_MS, MAX_REPLY_WAIT_MS, normalizeReplyDelay, replyDelayMs, MAX_REPLY_DELAY_MS, receiptStatusName, replyJidFor, isConfirmedOrder, teamLineFor, findAgreedPrice, isLiveLinked, liveSenderPhones, restoreLinkedSessions, scheduleReconnect, markSocketDead, isConnectionDeadError, endPreviousSocket, waitForLiveSocket, reconnectDelayMs, checkSocketLiveness, clearReconnect, sessions, reconnectAttempts, reconnectTimers, pairingInFlight, resetBrokenSession, wrapDecryptForSessionReset, sessionIdForJid, SESSION_RESET_MIN_GAP_MS, lastSessionReset, sessionKey, authDir, resolveAuthDir, wipeAccountAuthDir, ensureAccounts, accountFor, ensureAccount, primaryPhone, setAccountLinked, syncPrimaryLinkFields, resolveAccountPhone, recordLogout, accountStatus, accountsStatus, restorableAccounts, attachHandlers, isRegistered };
+module.exports = { requestPairingCode, getSession, sendText, sendTextViaAny, disconnect, removeAccount, pairingVerdictFromFrame, handleIncoming, humanDelayMs, sendHumanLike, startTyping, beginTypingAfterReadPause, waitForMinTyping, READ_PAUSE_MS, MIN_TYPING_MS, MAX_REPLY_WAIT_MS, normalizeReplyDelay, replyDelayMs, MAX_REPLY_DELAY_MS, receiptStatusName, replyJidFor, alternateJidFor, isConfirmedOrder, teamLineFor, findAgreedPrice, isLiveLinked, liveSenderPhones, restoreLinkedSessions, scheduleReconnect, markSocketDead, isConnectionDeadError, isBadRequestError, isBaileysSendRetryError, endPreviousSocket, waitForLiveSocket, reconnectDelayMs, checkSocketLiveness, clearReconnect, sessions, reconnectAttempts, reconnectTimers, pairingInFlight, resetBrokenSession, wrapDecryptForSessionReset, sessionIdForJid, SESSION_RESET_MIN_GAP_MS, lastSessionReset, sessionKey, authDir, resolveAuthDir, wipeAccountAuthDir, ensureAccounts, accountFor, ensureAccount, primaryPhone, setAccountLinked, syncPrimaryLinkFields, resolveAccountPhone, recordLogout, accountStatus, accountsStatus, restorableAccounts, attachHandlers, isRegistered };
