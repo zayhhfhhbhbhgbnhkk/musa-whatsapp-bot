@@ -1708,14 +1708,14 @@ app.post('/api/business/:id/campaign-leads/:leadId/remove', (req, res) => {
   res.json({ ok: true, removed: req.params.leadId });
 });
 
-// Replace one account's do-not-reply list. Each entry normalizes to
-// digits only and dedupes; an unknown account is a 404.
-app.post('/api/business/:id/accounts/:phone/do-not-reply', (req, res) => {
+// Replace the GLOBAL do-not-reply list (2026-12-11, Zaib — supersedes
+// the per-account route). ONE shared list for the whole business: once
+// a number is on it, no linked account replies to it, whichever number
+// the message arrives on. Each entry normalizes to digits only and
+// dedupes; junk entries drop out.
+app.post('/api/business/:id/do-not-reply', (req, res) => {
   const id = businessId(req);
   const business = store.getBusiness(id);
-  const phone = String(req.params.phone || '').replace(/\D/g, '');
-  const account = whatsapp.accountFor(business, phone);
-  if (!account) return res.status(404).json({ error: 'Account not found: ' + phone });
   const numbers = Array.isArray((req.body || {}).numbers) ? req.body.numbers : [];
   const seen = new Set();
   const doNotReply = [];
@@ -1728,9 +1728,9 @@ app.post('/api/business/:id/accounts/:phone/do-not-reply', (req, res) => {
     const d = numberPool.normalizePoolPhone(raw);
     if (d && !seen.has(d)) { seen.add(d); doNotReply.push(d); }
   }
-  account.doNotReply = doNotReply;
+  business.doNotReply = doNotReply;
   store.saveBusiness(business);
-  res.json({ phone, doNotReply });
+  res.json({ doNotReply });
 });
 
 // Keep the old disconnect route name working too (it is defined above).
