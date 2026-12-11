@@ -1,6 +1,6 @@
 // Bulk Messages — 4-step wizard (UI v3).
 // Uses the shared helpers from app.js: businessId(), api(), apiJson(),
-// toast(), esc(). No login — Business ID only, like the other pages.
+// toast(), esc(). No login — the board opens on the default business.
 // CLIENT-SIDE number parser: a small duplicate of src/bulk.js, for the
 // preview only — the server ALWAYS re-validates, so a tampered preview
 // can never sneak a bad number into a campaign.
@@ -59,14 +59,6 @@ function sendFromLabel(c) {
   if (!c || !c.sendFrom || c.sendFrom === 'primary') return 'Primary number';
   if (c.sendFrom === 'all') return 'All linked numbers';
   return c.sendFrom;
-}
-
-function gapLabel(c) {
-  if (c && typeof c.gapSeconds === 'number' && c.gapSeconds > 0) {
-    if (c.gapSeconds >= 60 && c.gapSeconds % 60 === 0) return (c.gapSeconds / 60) + ' min';
-    return c.gapSeconds + 's';
-  }
-  return '8–15s default';
 }
 
 function normalizeNumberClient(raw) {
@@ -134,7 +126,7 @@ function bulkGoStep(n) {
   if (n > bulkStep) {
     if (bulkStep === 1) {
       const p = parseBulkNumbers();
-      if (!p.valid.length) { toast('No valid numbers — enter numbers like +923106865269.'); return; }
+      if (!p.valid.length) { toast('No valid numbers — check the format.'); return; }
     }
     if (bulkStep === 2) {
       const msg = (document.getElementById('bulkMessage') || {}).value.trim();
@@ -164,11 +156,8 @@ function renderBulkReview() {
   const p = bulkParsed || parseNumbersClient((document.getElementById('bulkNumbers') || {}).value || '');
   const msg = (document.getElementById('bulkMessage') || {}).value.trim();
   const sendFrom = (document.getElementById('bulkSendFrom') || {}).value || 'primary';
-  const gapValue = (document.getElementById('bulkGapValue') || {}).value.trim();
-  const gapUnit = (document.getElementById('bulkGapUnit') || {}).value || 'seconds';
-  const gapText = gapValue ? gapValue + ' ' + gapUnit : '8–15s default';
   el.innerHTML = '<p><b>' + p.valid.length + ' numbers</b> · ' + (bulkType === 'draft' ? 'Draft' : 'Send') + '</p>'
-    + '<p class="meta">Send from: ' + esc(sendFromLabel({ sendFrom })) + ' · Gap: ' + esc(gapText) + '</p>'
+    + '<p class="meta">Send from: ' + esc(sendFromLabel({ sendFrom })) + '</p>'
     + (bulkMediaId ? '<p class="meta">Attachment: ' + esc(bulkMediaKind || '') + ' — ' + esc(bulkMediaName || '') + '</p>' : '<p class="meta">No attachment — text only.</p>')
     + '<p class="msg-preview">' + esc(msg) + '</p>';
 }
@@ -506,19 +495,17 @@ async function startBulkCampaign() {
   const parsed = parseNumbersClient(raw);
   bulkParsed = parsed;
   renderBulkPreview();
-  if (!parsed.valid.length) { toast('No valid numbers — enter numbers like +923106865269.'); return; }
+  if (!parsed.valid.length) { toast('No valid numbers — check the format.'); return; }
   const btn = document.getElementById('bulkStartBtn');
   if (btn) { btn.disabled = true; btn.textContent = 'Creating…'; }
-  // Sender + gap (2026-12-10, Zaib): which number(s) send, and how
-  // long to wait between sends. An empty gap keeps the 8–15s default.
+  // Sender (2026-12-10, Zaib): which number(s) send. The gap between
+  // sends is the global Settings value now — no per-campaign gap.
   const sendFrom = (document.getElementById('bulkSendFrom') || {}).value || 'primary';
-  const gapValue = (document.getElementById('bulkGapValue') || {}).value.trim();
-  const gapUnit = (document.getElementById('bulkGapUnit') || {}).value || 'seconds';
   try {
     const d = await apiJson(api('/campaigns'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ numbers: raw, message, type: bulkType, mediaId: bulkMediaId, sendFrom, gapValue, gapUnit }),
+      body: JSON.stringify({ numbers: raw, message, type: bulkType, mediaId: bulkMediaId, sendFrom }),
     });
     const campaign = d.campaign;
     const nums = document.getElementById('bulkNumbers');
@@ -537,12 +524,11 @@ async function startBulkCampaign() {
       toast(`Draft campaign saved — ${campaign.numbers.length} drafts ready.`);
       showBulkCampaigns();
     } else {
-      // Send campaigns start now; the server paces sends at the chosen
-      // gap, or 8–15s apart when no gap was picked.
-      const gapText = gapValue ? `every ${gapValue} ${gapUnit}` : '8–15s apart';
+      // Send campaigns start now; the server paces sends at the
+      // global Settings gap (8–15s when no gap is set there).
       try {
         await apiJson(api('/campaigns/' + encodeURIComponent(campaign.id) + '/start'), { method: 'POST' });
-        toast(`Campaign started — sending to ${campaign.numbers.length} numbers, ${gapText}.`);
+        toast(`Campaign started — sending to ${campaign.numbers.length} numbers.`);
       } catch (e) {
         toast('Campaign saved but could not start: ' + e.message);
       }
@@ -581,24 +567,13 @@ function renderBulkCampaigns(list) {
       const via = n.sentVia ? ` <span class="muted">via ${esc(n.sentVia)}</span>` : '';
       return `<li>${esc(n.phone)} <span class="badge ${badgeCls}">${esc(st)}</span>${open}${via}${err}</li>`;
     }).join('');
-    // Settings form (2026-12-10, Zaib): sender + gap can change while
+    // Settings form (2026-12-10, Zaib): the sender can change while
     // the campaign is ready, paused or a draft — never while running.
+    // The gap lives in Settings now, not per campaign.
     const editable = ['ready', 'paused', 'draft'].includes(c.status);
-    const gapVal = (typeof c.gapSeconds === 'number' && c.gapSeconds > 0)
-      ? (c.gapUnit === 'minutes' ? String(c.gapSeconds / 60) : String(c.gapSeconds))
-      : '';
     const settingsForm = editable ? `<div class="campaign-settings">
       <label>Send from
         <select id="setSendFrom-${esc(c.id)}">${bulkSendFromOptions(c.sendFrom || 'primary')}</select>
-      </label>
-      <label>Gap between messages
-        <span class="gap-row">
-          <input id="setGapValue-${esc(c.id)}" type="number" min="5" max="3600" inputmode="decimal" placeholder="Empty = 8–15s" value="${esc(gapVal)}">
-          <select id="setGapUnit-${esc(c.id)}">
-            <option value="seconds"${c.gapUnit === 'minutes' ? '' : ' selected'}>seconds</option>
-            <option value="minutes"${c.gapUnit === 'minutes' ? ' selected' : ''}>minutes</option>
-          </select>
-        </span>
       </label>
       <button class="small secondary" type="button" onclick="saveBulkCampaignSettings('${esc(c.id)}')">Save settings</button>
     </div>` : '';
@@ -607,7 +582,7 @@ function renderBulkCampaigns(list) {
       <span class="badge new">${esc(String(c.numbers.length))} numbers</span></p>
       <p>${esc((c.message || '').slice(0, 160))}${(c.message || '').length > 160 ? '…' : ''}</p>
       ${c.mediaKind ? `<p class="meta">Attachment: ${esc(c.mediaKind)}${c.mediaName ? ' — ' + esc(c.mediaName) : ''}</p>` : ''}
-      <p class="meta">Send from: ${esc(sendFromLabel(c))} · Gap: ${esc(gapLabel(c))}</p>
+      <p class="meta">Send from: ${esc(sendFromLabel(c))}</p>
       <p class="meta">Sent: ${c.sentCount || 0} · Failed: ${c.failedCount || 0} · Total: ${total} · ${esc(c.createdAt || '')}</p>
       <ul>${rows}</ul>
       ${settingsForm}
@@ -637,16 +612,13 @@ async function loadBulkCampaigns() {
 }
 
 async function saveBulkCampaignSettings(campaignId) {
-  // Sender + gap for a ready / paused / draft campaign. An empty gap
-  // clears the custom gap back to the 8–15s default pacing.
+  // Sender for a ready / paused / draft campaign.
   const sendFrom = (document.getElementById('setSendFrom-' + campaignId) || {}).value || 'primary';
-  const gapValue = (document.getElementById('setGapValue-' + campaignId) || {}).value.trim();
-  const gapUnit = (document.getElementById('setGapUnit-' + campaignId) || {}).value || 'seconds';
   try {
     await apiJson(api('/campaigns/' + encodeURIComponent(campaignId) + '/settings'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sendFrom, gapValue, gapUnit }),
+      body: JSON.stringify({ sendFrom }),
     });
     toast('Campaign settings saved.');
     await loadBulkCampaigns();
@@ -658,7 +630,7 @@ async function saveBulkCampaignSettings(campaignId) {
 async function startExistingBulkCampaign(campaignId) {
   try {
     await apiJson(api('/campaigns/' + encodeURIComponent(campaignId) + '/start'), { method: 'POST' });
-    toast('Campaign started — sending at its set gap.');
+    toast('Campaign started.');
     await loadBulkCampaigns();
   } catch (e) {
     toast('Could not start: ' + e.message);

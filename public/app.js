@@ -1,8 +1,8 @@
 // Musa WhatsApp Bot Platform — dashboard logic (board design, separate pages).
-// No login — only a Business ID, saved in this browser so it carries across
-// the Home / Connect / Prompt / Media / Leads / Alerts pages. No dummy or
-// sample data: every list starts empty and every field starts blank until
-// the user adds real data. All buttons call a real API endpoint in server.js.
+// No login — the board opens on the default business (musa-social-store),
+// or a saved override in localStorage. No dummy or sample data: every
+// list starts empty and every field starts blank until the user adds real
+// data. All buttons call a real API endpoint in server.js.
 'use strict';
 
 const $ = (id) => document.getElementById(id);
@@ -66,26 +66,16 @@ function addRipple(e) {
 }
 
 function businessId() {
-  const el = $('businessId');
-  const typed = el ? (el.value || '').trim() : '';
-  // NO default (2026-11-21, Zaib): a new user on a new phone must get
-  // an EMPTY board — their own Business ID, their own empty brain.
-  // The old default ('musa-social-store') made every new visitor see
-  // Zaib's business data. Returning '' here makes api() throw its
-  // clear "enter your Business ID first" error instead of loading
-  // someone else's data. Saved IDs still carry across pages via
-  // localStorage (setBusinessId), so existing users are unaffected.
-  return typed || (localStorage.getItem('musa-business-id') || '');
+  // Default business (2026-12-11, Zaib): the board opens on
+  // 'musa-social-store' unless a saved override exists. There is no
+  // Business ID input anywhere on the board any more.
+  return localStorage.getItem('musa-business-id') || 'musa-social-store';
 }
 function setBusinessId(id) {
-  const el = $('businessId');
-  if (el) el.value = id || '';
   if (id) localStorage.setItem('musa-business-id', id);
 }
 function api(p) {
-  const id = businessId();
-  if (!id) throw new Error('Please enter your Business ID first (top of the page).');
-  return '/api/business/' + encodeURIComponent(id) + p;
+  return '/api/business/' + encodeURIComponent(businessId()) + p;
 }
 function toast(msg) {
   const t = $('toast');
@@ -142,8 +132,6 @@ async function getCode() {
   if (!has('phone')) return;
   const phone = $('phone').value.trim();
   if (!phone) { toast('Please enter your WhatsApp number first.'); return; }
-  let id;
-  try { id = businessId(); } catch (e) { toast(e.message); return; }
   const btn = $('pairBtn'); btn.disabled = true; btn.textContent = 'Getting code…';
   try {
     // Real endpoint: the server calls Baileys requestPairingCode() for THIS number.
@@ -169,34 +157,26 @@ async function getCode() {
   finally { btn.disabled = false; btn.textContent = 'Get pairing code'; }
 }
 
-// --- Claim a number from the admin pool (Bulk page only) ---
-// Claiming is NOT linking: it only reserves the number for this
-// business. The user still links it on the Connect page with
-// "Get pairing code". One number per ACCOUNT, not per business — a
-// business holding one claimed number CAN claim another for a second
-// account, so only numbers THIS business already holds are disabled.
-// Claiming never fills the phone input (there is none on this page);
-// the Connect page fills it once on first load, or on tap of
-// "Use this number".
+// --- Get numbers from the admin pool (Bulk page only) ---
+// The pool shows ONE count ("Available numbers: N") and ONE "Get
+// numbers" button with a quantity — never a Claim button per number.
+// Claiming is NOT linking: it only reserves the number(s) for this
+// business. The user still links them on the Connect page with
+// "Get pairing code". Claimed numbers live in the "Your claimed
+// numbers" area below, with Use / Release.
 async function loadPool() {
-  if (!has('poolList')) return;
-  const id = businessId();
-  const el = $('poolList');
-  if (!id) {
-    poolClaimed = null;
-    el.innerHTML = '<p class="muted empty-note">Enter your Business ID above to see available numbers.</p>';
-    return;
-  }
+  if (!has('poolAvailableCount')) return;
   try {
     const avail = await apiJson('/api/pool/available');
     const list = Array.isArray(avail) ? avail : (avail.numbers || avail.available || avail.pool || []);
+    $('poolAvailableCount').textContent = String(list.length);
     // Numbers this business already claimed (it may hold several).
     let claimedPhones = [];
     try {
       const c = await apiJson(api('/pool/claim'));
       claimedPhones = Array.isArray(c.claimedPhones) ? c.claimedPhones : (c.claimedPhone ? [c.claimedPhone] : []);
       if (claimedPhones.length === 1 && typeof claimedPhones[0] === 'object') claimedPhones = [claimedPhones[0].phone || null].filter(Boolean);
-    } catch (e) { /* no claim yet — the pool stays claimable */ }
+    } catch (e) { /* no claim yet — the count still shows */ }
     poolClaimed = claimedPhones[0] || null;
     const note = $('poolNote');
     if (note) {
@@ -204,48 +184,40 @@ async function loadPool() {
         ? 'You claimed ' + claimedPhones.join(', ') + ' — link ' + (claimedPhones.length > 1 ? 'them' : 'it') + ' on the Connect page.'
         : '';
     }
-    if (!list.length) {
-      el.innerHTML = '<p class="muted empty-note">No numbers available right now — check back later.</p>';
-      return;
-    }
-    el.innerHTML = list.map((n) => {
-      const phone = typeof n === 'string' ? n : (n.phone || '');
-      if (!phone) return '';
-      const dis = claimedPhones.includes(phone) ? ' disabled' : '';
-      return '<div class="pool-row"><b>' + esc(phone) + '</b>' +
-        '<button class="small" type="button" onclick="claimPoolNumber(\'' + esc(phone) + '\')"' + dis + '>' + (claimedPhones.includes(phone) ? 'Claimed by you' : 'Claim') + '</button></div>';
-    }).join('');
-  } catch (e) { /* pool could not be loaded — list stays as it was, no toast spam */ }
+  } catch (e) { /* pool could not be loaded — count stays as it was, no toast spam */ }
 }
 
-async function claimPoolNumber(phone) {
-  if (!has('poolList')) return;
+// Claim N numbers at once. The server never hands out a number twice —
+// a claimed number leaves the available pool for every business.
+async function claimPoolMany() {
+  if (!has('poolAvailableCount')) return;
+  const input = $('poolClaimCount');
+  let count = Math.round(Number(input ? input.value : 1));
+  if (!Number.isFinite(count) || count < 1) count = 1;
+  const btn = $('poolClaimManyBtn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Getting numbers…'; }
   try {
-    await apiJson(api('/pool/claim'), {
+    const d = await apiJson(api('/pool/claim-many'), {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ phone }),
+      body: JSON.stringify({ count }),
     });
-    toast('Number claimed — now link it on the Connect page.');
+    const claimed = d.claimedPhones || d.claimed || [];
+    toast(claimed.length ? 'Got ' + claimed.length + ' number' + (claimed.length === 1 ? '' : 's') + ' — link ' + (claimed.length === 1 ? 'it' : 'them') + ' on the Connect page.' : 'Numbers claimed.');
     loadPool();
+    loadClaims();
   } catch (e) { toast(e.message); }
+  finally { if (btn) { btn.disabled = false; btn.textContent = 'Get numbers'; } }
 }
 
-// --- Claimed numbers on the Connect page (list + Use + Release) ---
-// The Connect page shows every number this business claimed, each
-// with "Use this number" (fills the phone input ON TAP ONLY — never
-// automatically) and "Release" (returns just that number to the pool).
-// This refreshes every 10s like the pool list, but it NEVER touches
-// the phone input value — the fill-once guard in fillPhoneOnce owns
-// that, once, on first load.
+// --- Claimed numbers (Bulk page Get-numbers area: list + Use + Release) ---
+// Every number this business claimed, each with "Use this number"
+// (fills the Connect phone input — see useClaimedNumber) and "Release"
+// (returns just that number to the pool). This refreshes every 10s
+// like the pool count, but it NEVER touches the phone input value —
+// the fill-once guard in fillPhoneOnce owns that, once, on first load.
 async function loadClaims() {
   if (!has('claimList')) return;
-  const id = businessId();
   const el = $('claimList');
-  if (!id) {
-    poolClaimed = null;
-    el.innerHTML = '<p class="muted empty-note">Enter your Business ID above to see your claimed numbers.</p>';
-    return;
-  }
   try {
     const c = await apiJson(api('/pool/claim'));
     const claimedPhones = Array.isArray(c.claimedPhones) ? c.claimedPhones : (c.claimedPhone ? [c.claimedPhone] : []);
@@ -253,7 +225,7 @@ async function loadClaims() {
     // First load only, empty + unfocused input only — never on refresh.
     if (poolClaimed) fillPhoneOnce(poolClaimed);
     if (!claimedPhones.length) {
-      el.innerHTML = '<p class="muted empty-note">No claimed numbers yet — get one on the <a href="/bulk.html">Bulk Messages</a> page.</p>';
+      el.innerHTML = '<p class="muted empty-note">No claimed numbers yet — use Get numbers above to claim one.</p>';
       return;
     }
     el.innerHTML = claimedPhones.map((phone) => {
@@ -269,12 +241,21 @@ async function loadClaims() {
 // claim. Filling the input fires no input event, so clear a limit note
 // left over from a different number by hand.
 function useClaimedNumber(phone) {
-  if (!has('phone') || !phone) return;
-  $('phone').value = phone;
-  const n = $('pairingLimitNote');
-  if (n && !n.hidden && n.dataset.phone && n.dataset.phone !== phone) hideLimitNote();
-  $('phone').focus();
-  toast('Number filled — tap "Get pairing code" to link it.');
+  if (!phone) return;
+  // On the Connect page, fill the phone input directly. From anywhere
+  // else (the Bulk page, where the claims live now), save the number
+  // and go to Connect — Connect fills it once on load, then clears
+  // the key, so a later visit never refills it.
+  if (has('phone')) {
+    $('phone').value = phone;
+    const n = $('pairingLimitNote');
+    if (n && !n.hidden && n.dataset.phone && n.dataset.phone !== phone) hideLimitNote();
+    $('phone').focus();
+    toast('Number filled — tap "Get pairing code" to link it.');
+    return;
+  }
+  localStorage.setItem('musa-use-number', phone);
+  location.href = '/connect.html';
 }
 
 // Release ONE of this business's own claimed numbers. The server
@@ -297,11 +278,13 @@ async function releasePoolNumber(phone) {
 }
 
 async function refreshStatus() {
-  let id;
-  try { id = businessId(); } catch (e) { if (!loadedOnce) toast(e.message); return; }
   try {
     const d = await apiJson(api('/status'));
-    const linked = d.linked === true;
+    const biz = d.business || {};
+    // LINKED means ANY account is linked — never the primary only.
+    const accounts = Array.isArray(d.accounts) ? d.accounts : (Array.isArray(d.linkedNumbers) ? d.linkedNumbers : []);
+    const linkedPhones = accounts.filter((a) => a && a.linked === true).map((a) => a.phone).filter(Boolean);
+    const linked = linkedPhones.length > 0 || d.linked === true;
     // A restoring socket is honestly "connecting", not "not linked" — the
     // server auto-reconnects it after a restart, which takes seconds.
     const connecting = !linked && (d.whatsappStatus === 'connecting' || d.whatsappStatus === 'disconnected');
@@ -315,7 +298,7 @@ async function refreshStatus() {
     }
     if (has('statusDetail')) {
       $('statusDetail').textContent = linked
-        ? `WhatsApp is linked${d.business.linkedAt ? ' — ' + new Date(d.business.linkedAt).toLocaleString() : ''}.`
+        ? (linkedPhones.length ? 'Linked: ' + linkedPhones.join(', ') : `WhatsApp is linked${biz.linkedAt ? ' — ' + new Date(biz.linkedAt).toLocaleString() : ''}.`)
         : 'WhatsApp is not linked yet.';
     }
     // --- Linked numbers list (Connect page): EVERY linked account,
@@ -325,6 +308,7 @@ async function refreshStatus() {
     if (has('linkedList')) {
       const list = Array.isArray(d.linkedNumbers) ? d.linkedNumbers : (Array.isArray(d.accounts) ? d.accounts : []);
       const el = $('linkedList');
+      if (has('linkedHeading')) $('linkedHeading').textContent = 'Linked devices (' + list.length + ')';
       if (!list.length) {
         el.innerHTML = '<p class="muted empty-note">No numbers linked yet — link one below.</p>';
       } else {
@@ -353,8 +337,8 @@ async function refreshStatus() {
     // Stats are live: leads count, media count, prompt Set / Not set. A setup
     // step gets class "done" (green check + strikethrough) once it is done.
     if (has('leadsCount') || has('mediaCount') || has('promptState') || has('setupStep1') || has('homeStatusTitle')) {
-      const mediaLen = (d.business.media || []).length;
-      const promptSet = !!(d.business.prompt && d.business.prompt.trim());
+      const mediaLen = (biz.media || []).length;
+      const promptSet = !!(biz.prompt && biz.prompt.trim());
       if (has('mediaCount')) $('mediaCount').textContent = String(mediaLen);
       if (has('promptState')) $('promptState').textContent = promptSet ? 'Set' : 'Not set';
       if (has('setupStep1')) $('setupStep1').classList.toggle('done', linked);
@@ -372,14 +356,12 @@ async function refreshStatus() {
     // through fillPhoneOnce: once, empty + unfocused input only.
     if (!loadedOnce) {
       loadedOnce = true;
-      if (has('name') && d.business.name) $('name').value = d.business.name;
+      if (has('name') && biz.name) $('name').value = biz.name;
       // A claimed pool number wins over the saved phone — never
       // overwrite it with an older saved number on first load.
-      if (has('phone') && d.business.phone && !poolClaimed) fillPhoneOnce(d.business.phone);
-      if (has('prompt') && d.business.prompt) { $('prompt').value = d.business.prompt; updatePromptCount(); if (has('savedPrompt')) { $('savedPrompt').textContent = d.business.prompt; $('savedPromptWrap').style.display = ''; } }
-      if (has('leadEmail') && d.business.leadEmail) $('leadEmail').value = d.business.leadEmail;
-      if (has('leadWhatsapp') && d.business.leadWhatsapp) $('leadWhatsapp').value = d.business.leadWhatsapp;
-      if (has('mediaList') && d.business.media) renderMedia(d.business.media);
+      if (has('phone') && biz.phone && !poolClaimed) fillPhoneOnce(biz.phone);
+      if (has('prompt') && biz.prompt) { $('prompt').value = biz.prompt; updatePromptCount(); if (has('savedPrompt')) { $('savedPrompt').textContent = biz.prompt; $('savedPromptWrap').style.display = ''; } }
+      if (has('mediaList') && biz.media) renderMedia(biz.media);
       if (has('leads')) loadLeads();
     }
   } catch (e) { if (!loadedOnce) toast('Status could not be loaded: ' + e.message); }
@@ -428,6 +410,78 @@ async function savePrompt() {
     if (has('savedPrompt')) { $('savedPrompt').textContent = d.business.prompt || '(empty)'; $('savedPromptWrap').style.display = ''; }
     toast('Prompt saved.');
   } catch (e) { toast('Save failed: ' + e.message); }
+}
+
+// --- Settings page (2026-12-11): business name, reply delay, bulk
+// gap and alert WhatsApp number — loaded from /status, saved to
+// /settings. Guarded by has('settingsName'), so it only runs on the
+// Settings page.
+function fillDelayFields(seconds, valueId, unitId) {
+  const input = $(valueId), unit = $(unitId);
+  if (!input || !unit) return;
+  const v = (typeof seconds === 'number' && Number.isFinite(seconds)) ? Math.min(600, Math.max(0, Math.round(seconds))) : 0;
+  if (v >= 60 && v % 60 === 0) { unit.value = 'minutes'; input.value = String(v / 60); }
+  else { unit.value = 'seconds'; input.value = String(v); }
+}
+function readDelayFields(valueId, unitId, min, max) {
+  const input = $(valueId), unit = $(unitId);
+  let seconds = Math.round(Number(input ? input.value : ''));
+  if (!Number.isFinite(seconds)) seconds = 0;
+  if (unit && unit.value === 'minutes') seconds *= 60;
+  return Math.min(max, Math.max(min, seconds));
+}
+async function loadSettings() {
+  if (!has('settingsName')) return;
+  try {
+    const d = await apiJson(api('/status'));
+    const b = d.business || {};
+    $('settingsName').value = b.name || '';
+    fillDelayFields(b.replyDelaySeconds, 'settingsReplyDelayValue', 'settingsReplyDelayUnit');
+    // Bulk gap: empty = default 8–15s pacing (null on the server).
+    const gap = b.bulkGapSeconds;
+    const gv = $('settingsBulkGapValue'), gu = $('settingsBulkGapUnit');
+    if (gv && gu) {
+      if (typeof gap === 'number' && gap > 0) {
+        if (gap >= 60 && gap % 60 === 0) { gu.value = 'minutes'; gv.value = String(gap / 60); }
+        else { gu.value = 'seconds'; gv.value = String(gap); }
+      } else { gu.value = 'seconds'; gv.value = ''; }
+    }
+    if (has('settingsLeadWhatsapp')) $('settingsLeadWhatsapp').value = b.leadWhatsapp || '';
+  } catch (e) { /* settings could not be loaded — fields stay blank */ }
+}
+async function saveSettings() {
+  if (!has('settingsName')) return;
+  const btn = $('settingsSaveBtn');
+  const status = $('settingsSaveStatus');
+  // Bulk gap: empty keeps the default pacing; a number is clamped 5s–60min.
+  const gapRaw = ($('settingsBulkGapValue').value || '').trim();
+  let bulkGapSeconds = null;
+  if (gapRaw !== '') {
+    let g = Math.round(Number(gapRaw));
+    if (Number.isFinite(g)) {
+      if ($('settingsBulkGapUnit').value === 'minutes') g *= 60;
+      bulkGapSeconds = Math.min(3600, Math.max(5, g));
+    }
+  }
+  if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+  try {
+    await apiJson(api('/settings'), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: $('settingsName').value,
+        replyDelaySeconds: readDelayFields('settingsReplyDelayValue', 'settingsReplyDelayUnit', 0, 600),
+        bulkGapSeconds,
+        leadWhatsapp: $('settingsLeadWhatsapp').value,
+      }),
+    });
+    if (status) status.textContent = 'Saved.';
+    toast('Settings saved.');
+  } catch (e) {
+    if (status) status.textContent = 'Could not save: ' + e.message;
+    toast('Save failed: ' + e.message);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Save settings'; }
+  }
 }
 
 // --- Media ---
@@ -519,13 +573,6 @@ async function deleteMedia(id) {
   } catch (e) { toast('Delete failed: ' + e.message); }
 }
 
-// --- Lead Notification Settings (Alerts page) ---
-async function saveNotify() {
-  try {
-    await apiJson(api('/settings'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ leadEmail: $('leadEmail').value, leadWhatsapp: $('leadWhatsapp').value }) });
-    toast('Notification settings saved.');
-  } catch (e) { toast('Save failed: ' + e.message); }
-}
 // Add a lead manually — blank fields, real data only. No dummy defaults.
 async function sendTestLead() {
   const customerName = $('testName').value.trim();
@@ -552,15 +599,22 @@ async function loadLeads() {
     if (!list.length) { el.innerHTML = '<p class="muted empty-note">No leads yet.</p>'; return; }
     el.innerHTML = list.map((l) => {
       const log = (l.forwardLog || []).map((x) => `${x.channel}: ${x.ok ? 'sent' : x.skipped ? 'skipped — ' + (x.reason || '') : 'failed — ' + (x.error || '')}`).join(' | ');
+      // The number shown is the REAL phone only. A LID (numberIsLid)
+      // is never a phone number — it shows as "number not known"
+      // until the real number is added with "Add number".
+      const num = String(l.customerNumber || '').trim();
+      const isRealPhone = /^\+/.test(num) || (num !== '' && l.numberIsLid !== true);
+      const numberHtml = isRealPhone ? esc(num) : '<span class="muted">number not known</span>';
+      const needsNumber = l.numberIsLid === true && !isRealPhone;
       return `<div class="lead">
-        <p><b>${esc(l.customerName || '(no name given)')}</b> — ${esc(l.customerNumber || '')}
+        <p><b>${esc(l.customerName || '(no name given)')}</b> — ${numberHtml}
         <span class="badge ${l.status === 'confirmed' ? 'confirmed' : 'new'}">${esc((l.status || 'new').toUpperCase())}</span></p>
         <p>Wants: ${esc(l.wants || '')}</p>
         ${l.email ? `<p>Email: ${esc(l.email)}</p>` : ''}
         <p>Address: ${esc(l.address || '(not given)')}</p>
-        <p class="meta">${esc(l.createdAt || '')} · Email: ${l.forwardedEmail ? 'sent' : 'not sent'} · WhatsApp: ${l.forwardedWhatsapp ? 'sent' : 'not sent'}</p>
+        <p class="meta">${esc(l.createdAt || '')} · WhatsApp: ${l.forwardedWhatsapp ? 'sent' : 'not sent'}</p>
         ${log ? `<p class="meta">${esc(log)}</p>` : ''}
-        ${l.status !== 'confirmed' ? `<button class="small" onclick="confirmLead('${esc(l.id)}')">Mark confirmed — send by email + WhatsApp</button>` : ''}
+        ${needsNumber ? `<button class="small secondary" onclick="addLeadPhone('${esc(l.id)}', '${esc(l.rawJid || '')}')">Add number</button>` : ''}
       </div>`;
     }).join('');
     filterLeadList();
@@ -574,55 +628,35 @@ function filterLeadList() {
     el.style.display = !q || el.textContent.toLowerCase().includes(q) ? '' : 'none';
   });
 }
-async function confirmLead(id) {
+// Map a LID lead to its real phone number: ask for the number, POST
+// it to /lid-phone, then reload the leads. The lid comes from the
+// lead's rawJid (digits only — never shown as a phone number).
+async function addLeadPhone(leadId, rawJid) {
+  const phone = (prompt('Enter the customer\'s real WhatsApp number (with country code):') || '').trim();
+  if (!phone) return;
+  const lid = String(rawJid || '').replace(/\D/g, '');
+  if (!lid) { toast('Could not find this lead\'s ID — please try again.'); return; }
   try {
-    const d = await apiJson(api('/leads/' + encodeURIComponent(id) + '/confirm'), { method: 'POST' });
-    const okE = d.email && d.email.ok, okW = d.whatsapp && d.whatsapp.ok;
-    toast(okE && okW ? 'Lead confirmed — sent by email and WhatsApp.'
-      : 'Lead confirmed, but something was not sent — see the reason under the lead.');
+    await apiJson(api('/lid-phone'), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lid, phone }),
+    });
+    toast('Number saved for this lead.');
     loadLeads();
-  } catch (e) { toast('Confirm failed: ' + e.message); }
+  } catch (e) { toast('Could not save the number: ' + e.message); }
 }
 
 function startAutoRefresh() {
   if (statusTimer) clearInterval(statusTimer);
-  // Live status: every 15s, but only when a Business ID is entered.
-  statusTimer = setInterval(() => { if (businessId()) refreshStatus(); }, 15000);
+  // Live status: every 15s.
+  statusTimer = setInterval(() => { refreshStatus(); }, 15000);
   // Pool list (Bulk page) / claimed list (Connect page): every 10s,
   // alongside the status timer. The refresh re-renders the LIST only —
   // it must never touch the phone input value after the first fill.
   if (poolTimer) clearInterval(poolTimer);
   poolTimer = null;
-  if (has('poolList')) poolTimer = setInterval(() => { loadPool(); }, 10000);
+  if (has('poolAvailableCount')) poolTimer = setInterval(() => { loadPool(); }, 10000);
   else if (has('claimList')) poolTimer = setInterval(() => { loadClaims(); }, 10000);
-}
-
-// New visitor, no Business ID yet: explain that the board is empty
-// until they pick an ID, and offer to generate one. Each ID is its
-// own private business — nothing is shared between IDs.
-function showNewUserHint() {
-  const row = document.querySelector('.biz-row');
-  if (!row || document.getElementById('newUserHint')) return;
-  const div = document.createElement('div');
-  div.id = 'newUserHint';
-  div.className = 'muted';
-  div.style.margin = '8px 0';
-  div.textContent = 'New here? This board is empty until you pick a Business ID — type any ID you like (e.g. my-shop-123) and tap Load, or create one: ';
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.className = 'small secondary';
-  btn.textContent = 'Create a new Business ID';
-  btn.addEventListener('click', () => {
-    const id = 'biz-' + Math.random().toString(36).slice(2, 10);
-    setBusinessId(id);
-    loadedOnce = false;
-    phoneFilledOnce = false;
-    refreshStatus();
-    loadClaims();
-    toast('Your Business ID is ' + id + ' — it is saved on this phone.');
-  });
-  div.appendChild(btn);
-  row.after(div);
 }
 
 // --- Page init: Business ID carries across pages, no login ---
@@ -647,18 +681,14 @@ document.addEventListener('DOMContentLoaded', () => {
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDrawer(); });
   // Ripple on every tap.
   document.addEventListener('pointerdown', addRipple);
+  // A ?business= link (e.g. from the Admin panel) selects that business.
   const params = new URLSearchParams(location.search);
   const fromUrl = params.get('business');
-  const saved = fromUrl || localStorage.getItem('musa-business-id') || '';
-  setBusinessId(saved);
-  if (!saved) showNewUserHint();
-  const bid = $('businessId');
-  if (bid) {
-    bid.addEventListener('input', () => { const v = bid.value.trim(); if (v) localStorage.setItem('musa-business-id', v); });
-    // A different Business ID is a fresh first load: its claimed
-    // number may fill the phone input once, like a page load.
-    bid.addEventListener('change', () => { loadedOnce = false; phoneFilledOnce = false; refreshStatus(); loadClaims(); });
-  }
+  if (fromUrl) localStorage.setItem('musa-business-id', fromUrl);
+  // "Use this number" from the Bulk page: fill the Connect phone input
+  // once, then clear the key so a later visit never refills it.
+  const useNum = localStorage.getItem('musa-use-number');
+  if (useNum) { localStorage.removeItem('musa-use-number'); fillPhoneOnce(useNum); }
   // Typing a different phone clears that number's limit note instantly.
   const ph = $('phone');
   if (ph) ph.addEventListener('input', () => {
@@ -670,10 +700,11 @@ document.addEventListener('DOMContentLoaded', () => {
     $('prompt').addEventListener('input', updatePromptCount);
     updatePromptCount();
   }
-  if (businessId()) refreshStatus();
-  if (has('poolList')) loadPool();
   if (has('claimList')) loadClaims();
+  refreshStatus();
+  if (has('poolAvailableCount')) loadPool();
   if (has('mediaList')) loadMedia();
   if (has('leads')) loadLeads();
+  if (has('settingsName')) loadSettings();
   startAutoRefresh();
 });
