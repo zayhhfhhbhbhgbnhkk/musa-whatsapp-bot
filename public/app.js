@@ -447,6 +447,7 @@ async function loadSettings() {
       } else { gu.value = 'seconds'; gv.value = ''; }
     }
     if (has('settingsLeadWhatsapp')) $('settingsLeadWhatsapp').value = b.leadWhatsapp || '';
+    renderDoNotReplyAccounts(d.accounts || d.linkedNumbers || []);
   } catch (e) { /* settings could not be loaded — fields stay blank */ }
 }
 async function saveSettings() {
@@ -482,6 +483,88 @@ async function saveSettings() {
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = 'Save settings'; }
   }
+}
+
+// --- Do not reply (Settings, Campaigns v2) ------------------------------
+// Per linked account: messages from these numbers get no reply on
+// that number. The list lives in memory until Save posts the whole
+// list to /accounts/:phone/do-not-reply. Digits only, client-side.
+let doNotReplyLists = {}; // { accountPhone: [digits, ...] }
+function renderDoNotReplyAccounts(accounts) {
+  const wrap = $('doNotReplyAccounts');
+  if (!wrap) return;
+  const list = (Array.isArray(accounts) ? accounts : []).filter((a) => a && a.phone);
+  if (!list.length) {
+    wrap.innerHTML = '<p class="muted empty-note">No numbers linked yet — link one on the Connect page first.</p>';
+    return;
+  }
+  wrap.innerHTML = list.map((a) => {
+    const phone = String(a.phone).replace(/\D/g, '');
+    if (!doNotReplyLists[phone]) doNotReplyLists[phone] = Array.isArray(a.doNotReply) ? a.doNotReply.map((x) => String(x).replace(/\D/g, '')).filter(Boolean) : [];
+    const items = doNotReplyLists[phone];
+    return '<div class="dnr-account"><h3>' + esc(phone) + '</h3>'
+      + '<p class="muted">Messages from these numbers get no reply on this number — your own numbers, for example.</p>'
+      + '<div class="gap-row"><input id="dnrInput-' + esc(phone) + '" inputmode="tel" autocomplete="off" placeholder="Phone or LID" aria-label="Number not to reply to on ' + esc(phone) + '">'
+      + '<button class="small secondary" type="button" onclick="dnrAdd(\'' + esc(phone) + '\')">Add</button></div>'
+      + '<div id="dnrList-' + esc(phone) + '">' + dnrListHtml(phone) + '</div>'
+      + '<button class="small" type="button" onclick="saveDoNotReply(\'' + esc(phone) + '\')">Save</button></div>';
+  }).join('');
+}
+function dnrListHtml(phone) {
+  const items = doNotReplyLists[phone] || [];
+  if (!items.length) return '<p class="muted">No numbers listed — this number replies to everyone.</p>';
+  return '<ul>' + items.map((n, i) => '<li>' + esc(n) + ' <button class="small secondary" type="button" onclick="dnrRemove(\'' + esc(phone) + '\', ' + i + ')">Remove</button></li>').join('') + '</ul>';
+}
+function dnrAdd(phone) {
+  const input = document.getElementById('dnrInput-' + phone);
+  const digits = input ? String(input.value || '').replace(/\D/g, '') : '';
+  if (!digits) { toast('Enter a phone number or LID first.'); return; }
+  if (!doNotReplyLists[phone]) doNotReplyLists[phone] = [];
+  if (doNotReplyLists[phone].includes(digits)) { toast('That number is already listed.'); return; }
+  doNotReplyLists[phone].push(digits);
+  if (input) input.value = '';
+  const el = document.getElementById('dnrList-' + phone);
+  if (el) el.innerHTML = dnrListHtml(phone);
+}
+function dnrRemove(phone, idx) {
+  if (!doNotReplyLists[phone]) return;
+  doNotReplyLists[phone].splice(idx, 1);
+  const el = document.getElementById('dnrList-' + phone);
+  if (el) el.innerHTML = dnrListHtml(phone);
+}
+async function saveDoNotReply(phone) {
+  try {
+    const d = await apiJson(api('/accounts/' + encodeURIComponent(phone) + '/do-not-reply'), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ numbers: doNotReplyLists[phone] || [] }),
+    });
+    if (Array.isArray(d.doNotReply)) doNotReplyLists[phone] = d.doNotReply.map((x) => String(x).replace(/\D/g, '')).filter(Boolean);
+    const el = document.getElementById('dnrList-' + phone);
+    if (el) el.innerHTML = dnrListHtml(phone);
+    toast('Do-not-reply list saved for ' + phone + '.');
+  } catch (e) { toast('Could not save: ' + e.message); }
+}
+
+// --- Clients (Campaigns v2) ------------------------------------------------
+// Clients are saved automatically when a campaign sends (when "Save
+// numbers as Clients" is on). Newest first; honest empty state.
+async function loadClients() {
+  if (!has('clientsList')) return;
+  const el = $('clientsList');
+  try {
+    const d = await apiJson(api('/clients'));
+    const list = Array.isArray(d.clients) ? d.clients.slice() : [];
+    // Newest first by sent time (server order is kept when no time).
+    list.sort((a, b) => String(b.sentAt || '') < String(a.sentAt || '') ? -1 : String(b.sentAt || '') > String(a.sentAt || '') ? 1 : 0);
+    if (!list.length) {
+      el.innerHTML = '<p class="muted empty-note">No clients yet — clients are saved automatically when a campaign sends.</p>';
+      return;
+    }
+    el.innerHTML = list.map((c) => '<div class="lead"><p><b>' + esc(c.name || '(no name)') + '</b> — ' + esc(c.phone || '')
+      + (c.campaignName ? ' <span class="badge new">' + esc(c.campaignName) + '</span>' : '') + '</p>'
+      + (c.message ? '<p class="msg-preview">' + esc(c.message) + '</p>' : '')
+      + '<p class="meta">' + esc(c.sentAt || '') + '</p></div>').join('');
+  } catch (e) { /* clients could not be loaded — empty state stays */ }
 }
 
 // --- Media ---
@@ -706,5 +789,6 @@ document.addEventListener('DOMContentLoaded', () => {
   if (has('mediaList')) loadMedia();
   if (has('leads')) loadLeads();
   if (has('settingsName')) loadSettings();
+  if (has('clientsList')) loadClients();
   startAutoRefresh();
 });
