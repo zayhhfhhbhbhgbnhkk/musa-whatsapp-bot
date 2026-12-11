@@ -106,7 +106,7 @@ function senderCandidates(accounts, sendFrom) {
 // follows as its own message. A missing file falls back to text only —
 // the message still goes out. `sock` is the Baileys socket (or a fake
 // with sendMessage in tests).
-async function sendBulkMessage(sock, jid, media, buffer, messageText) {
+async function sendBulkMessageInner(sock, jid, media, buffer, messageText) {
   const msg = String(messageText || '');
   if (!media || !buffer) { await sock.sendMessage(jid, { text: msg }); return; }
   if (media.kind === 'image') { await sock.sendMessage(jid, { image: buffer, caption: msg }); return; }
@@ -119,4 +119,171 @@ async function sendBulkMessage(sock, jid, media, buffer, messageText) {
   await sock.sendMessage(jid, { text: msg });
 }
 
-module.exports = { parseNumbers, normalizeNumber, waLink, MAX_NUMBERS, sendBulkMessage, parseGap, senderCandidates, GAP_MIN_SECONDS, GAP_MAX_SECONDS };
+// --- LID send fallback for bulk campaigns (2026-12-11, Worker A) ---
+// Cold phone-number sends 400 because the recipient is LID-migrated:
+// Baileys' assertSessions fetches E2E keys for the PN and the server
+// answers <error code="400" text="bad-request"/>; sending to @lid
+// avoids the PN key fetch entirely (relayMessage uses
+// isLid = server === 'lid'). So a bulk send:
+//   1. goes straight to a KNOWN LID (business.lidToPhone) — no doomed
+//      PN attempt;
+//   2. on a bad-request failure, resolves the LID read-only via
+//      sock.onWhatsApp(pnJid) (Baileys USync contact+LID protocols,
+//      returns [{ jid, exists, lid }]) and retries ONCE via lid@lid on
+//      the SAME socket — no reconnect, no new socket;
+//   3. learns the LID into business.lidToPhone (persisted) so the next
+//      send goes straight to the LID.
+// A LID that cannot be resolved (or a LID retry that also 400s) fails
+// with a PLAIN-LANGUAGE reason — the raw Baileys error stays in the
+// server log line only, never in the UI string — and the number stays
+// retryable (its status is 'failed', nothing consumes it).
+// The two helpers below MIRROR src/whatsapp.js (isBadRequestError,
+// alternateJidFor) so this module stays light and testable with fake
+// sockets; server.js passes whatsapp's real helpers in opts, so
+// production uses the single canonical implementations.
+function isBadRequestError(e) {
+  if (!e) return false;
+  const code = (e.output && e.output.statusCode) || e.statusCode || e.data;
+  if (code === 400) return true;
+  return /bad-request/i.test(String((e && e.message) || ''));
+}
+
+function alternateJidFor(business, targetJid) {
+  if (!targetJid) return null;
+  const lidToPhone = (business && business.lidToPhone) || {};
+  if (targetJid.endsWith('@lid')) {
+    const phone = lidToPhone[targetJid.split('@')[0]];
+    return phone ? phone + '@s.whatsapp.net' : null;
+  }
+  if (targetJid.endsWith('@s.whatsapp.net')) {
+    const pn = targetJid.split('@')[0];
+    for (const [lidUser, phone] of Object.entries(lidToPhone)) {
+      if (String(phone) === pn) return lidUser + '@lid';
+    }
+  }
+  return null;
+}
+
+// Plain-language failure for the campaign UI. A bad-request means
+// WhatsApp refused this number (LID-migrated, no session) — the raw
+// "bad-request" / Boom text means nothing to the owner and must never
+// reach the UI. Any other error keeps its own message.
+const LID_REFUSED_PLAIN_REASON = 'WhatsApp refused this number (no chat session — try again later)';
+
+function plainBulkFailureReason(e) {
+  if (e && e.plainReason) return String(e.plainReason);
+  if (isBadRequestError(e)) return LID_REFUSED_PLAIN_REASON;
+  return String((e && e.message) || e || 'Send failed');
+}
+
+function tagPlainReason(e) {
+  if (e && typeof e === 'object' && !e.plainReason) e.plainReason = LID_REFUSED_PLAIN_REASON;
+  return e;
+}
+
+// Resolve a PN's LID read-only via the socket's USync lookup. Returns
+// the LID digits string, or null when the socket has no onWhatsApp
+// (fake sockets in tests may lack it), the lookup throws, or the
+// server returns no LID for this number. Never throws.
+async function resolveLidViaOnWhatsApp(sock, pnJid) {
+  if (!sock || typeof sock.onWhatsApp !== 'function') return null;
+  let results;
+  try {
+    results = await sock.onWhatsApp(pnJid);
+  } catch (e) {
+    console.error('Bulk LID lookup via onWhatsApp failed for', pnJid, ':', (e && e.message) || e);
+    return null;
+  }
+  const list = Array.isArray(results) ? results : (results && typeof results === 'object' ? [results] : []);
+  for (const entry of list) {
+    const lidRaw = entry && (entry.lid || entry.LID);
+    if (!lidRaw) continue;
+    const digits = String(lidRaw).replace(/\D/g, '');
+    if (digits) return digits;
+  }
+  return null;
+}
+
+// Record a learned LID on the business record and persist it.
+// opts.onLidLearned (server.js) saves via store; without it, a
+// store-backed business (business.id set) is saved directly here so a
+// direct caller cannot silently lose the mapping. Never throws.
+async function learnLid(business, lidDigits, phoneDigits, onLidLearned) {
+  if (!business || typeof business !== 'object' || !lidDigits || !phoneDigits) return;
+  business.lidToPhone = business.lidToPhone || {};
+  business.lidToPhone[lidDigits] = phoneDigits;
+  if (typeof onLidLearned === 'function') {
+    try { await onLidLearned(lidDigits, phoneDigits); } catch (e) {
+      console.error('Bulk LID learn callback failed for', lidDigits, ':', (e && e.message) || e);
+    }
+    return;
+  }
+  if (business.id) {
+    try { require('./store').saveBusiness(business); } catch (e) {
+      console.error('Bulk LID learn: could not save business', (e && e.message) || e);
+    }
+  }
+}
+
+// Send ONE bulk message with the LID fallback (see the block above).
+// opts (all optional): { business, onLidLearned, isBadRequestError,
+// alternateJidFor }. Without opts.business there is no known-LID
+// shortcut and no persistence, but a bad-request still resolves the
+// LID via onWhatsApp and retries once via @lid.
+// Returns { jid, viaLid, lid }: the JID actually sent to, whether it
+// was a LID address, and the LID digits (or null).
+async function sendBulkMessage(sock, jid, media, buffer, messageText, opts) {
+  const options = opts && typeof opts === 'object' ? opts : {};
+  const business = options.business || null;
+  const isBadRequest = options.isBadRequestError || isBadRequestError;
+  const altJidFor = options.alternateJidFor || alternateJidFor;
+  const msg = String(messageText || '');
+  const isPn = typeof jid === 'string' && jid.endsWith('@s.whatsapp.net');
+  // 1. Known LID: send there first — the PN attempt is doomed, so it
+  // is never made. A failure here does NOT fall back to the PN.
+  if (isPn && business) {
+    const alt = altJidFor(business, jid);
+    if (alt) {
+      try {
+        await sendBulkMessageInner(sock, alt, media, buffer, msg);
+        return { jid: alt, viaLid: true, lid: alt.split('@')[0] };
+      } catch (e) {
+        console.error('Bulk send to known LID', alt, 'failed:', (e && e.message) || e);
+        if (isBadRequest(e)) tagPlainReason(e);
+        throw e;
+      }
+    }
+  }
+  // 2. Normal send to the requested JID.
+  try {
+    await sendBulkMessageInner(sock, jid, media, buffer, msg);
+    return { jid, viaLid: false, lid: null };
+  } catch (e) {
+    if (!isPn || !isBadRequest(e)) throw e;
+    // 3. Bad-request on a cold PN: resolve the LID read-only and retry
+    // ONCE via @lid on the SAME socket. The raw error is logged here
+    // (and only here) — the thrown error carries the plain reason.
+    console.error('Bulk send bad-request on', jid, '— resolving LID via onWhatsApp:', (e && e.message) || e);
+    const lid = await resolveLidViaOnWhatsApp(sock, jid);
+    if (!lid) {
+      console.error('Bulk send: no LID for', jid, '— number stays failed and retryable');
+      throw tagPlainReason(e);
+    }
+    const phoneDigits = jid.split('@')[0].replace(/\D/g, '');
+    const lidJid = lid + '@lid';
+    // The mapping itself is factual (the server returned it), so learn
+    // it before the retry — even if the retry also fails, the next
+    // send goes straight to the LID instead of repeating the doomed PN.
+    await learnLid(business, lid, phoneDigits, options.onLidLearned);
+    try {
+      await sendBulkMessageInner(sock, lidJid, media, buffer, msg);
+    } catch (e2) {
+      console.error('Bulk send retry via LID', lidJid, 'failed:', (e2 && e2.message) || e2);
+      throw tagPlainReason(e2);
+    }
+    console.log('Bulk send to', jid, 'went out via LID', lidJid);
+    return { jid: lidJid, viaLid: true, lid };
+  }
+}
+
+module.exports = { parseNumbers, normalizeNumber, waLink, MAX_NUMBERS, sendBulkMessage, parseGap, senderCandidates, GAP_MIN_SECONDS, GAP_MAX_SECONDS, isBadRequestError, alternateJidFor, plainBulkFailureReason, resolveLidViaOnWhatsApp, LID_REFUSED_PLAIN_REASON };

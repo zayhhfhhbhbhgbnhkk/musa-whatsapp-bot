@@ -53,6 +53,12 @@ function defaultBusiness(id) {
     // sender: usedBy tracks which senders already sent it, and
     // consumed is true once every currently-linked sender has.
     campaignLeads: [],
+    // Last board sync (2026-12-11): result of the latest manual or
+    // automatic board import — { at, imported, skipped, source,
+    // error? }. Null until the first board sync runs. Surfaced in
+    // GET /campaign-leads so the board can show when the last sync
+    // ran and what it brought in.
+    lastBoardSync: null,
     linked: false,
     linkedAt: null,
     // Multi-account (2026-11-26): one business can link MULTIPLE
