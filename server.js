@@ -1205,10 +1205,29 @@ async function runCampaign(businessId, campaignId, runKey) {
         if (!session.sock || !whatsapp.isLiveLinked(businessId, via)) {
           throw new Error('WhatsApp got disconnected');
         }
-        await bulk.sendBulkMessage(session.sock, n.phone.replace(/\D/g, '') + '@s.whatsapp.net', bulkMedia, bulkBuffer, text);
+        const pnJid = n.phone.replace(/\D/g, '') + '@s.whatsapp.net';
+        // LID send fallback (2026-12-11, Worker A): a cold PN 400s
+        // when the recipient is LID-migrated. sendBulkMessage goes
+        // straight to a known LID, and on a bad-request resolves the
+        // LID via onWhatsApp and retries ONCE via @lid on this same
+        // socket — the whatsapp helpers are passed so production uses
+        // the canonical implementations. The returned jid is recorded
+        // so the UI can show the send went via the LID.
+        const sent = await bulk.sendBulkMessage(session.sock, pnJid, bulkMedia, bulkBuffer, text, {
+          business,
+          isBadRequestError: whatsapp.isBadRequestError,
+          alternateJidFor: whatsapp.alternateJidFor,
+          onLidLearned: async (lid, phone) => {
+            business.lidToPhone = business.lidToPhone || {};
+            business.lidToPhone[lid] = phone;
+            store.saveBusiness(business);
+          },
+        });
         n.status = 'sent';
         n.error = '';
         n.sentVia = via;
+        n.sentJid = (sent && sent.jid) ? sent.jid : pnJid;
+        n.viaLid = !!(sent && sent.viaLid);
         n.sentAt = new Date().toISOString();
         // Lifetime counter for the admin dashboard (saved on disk).
         stats.inc('campaignMessages');
@@ -1221,8 +1240,18 @@ async function runCampaign(businessId, campaignId, runKey) {
         // the lead; consumed once every linked sender has.
         if (n.leadId) markLeadSent(business, n.leadId, via);
       } catch (e) {
+        // Log the raw failure: without this line a failed run leaves
+        // NO trace in the Railway logs (the 11 Dec 22:47 leads
+        // campaign, 0/10 sent, was invisible in the logs — only the
+        // campaign record showed the failures). The UI string stays
+        // plain-language; the raw error lives here only.
+        console.error('Bulk campaign send failed:', campaign.id, n.phone, 'via', via, 'sentJid', n.sentJid || null, 'viaLid', !!n.viaLid, '-', (e && e.message) || e);
         n.status = 'failed';
-        n.error = String((e && e.message) || e).slice(0, 120);
+        // Plain-language reason for a bad-request (see
+        // bulk.plainBulkFailureReason): the raw Baileys error is
+        // already in the server log, never in the UI string. The
+        // number stays retryable — nothing here consumes it.
+        n.error = bulk.plainBulkFailureReason(e).slice(0, 120);
       }
       campaign.sentCount = campaign.numbers.filter((x) => x.status === 'sent').length;
       campaign.failedCount = campaign.numbers.filter((x) => x.status === 'failed').length;
@@ -1373,18 +1402,23 @@ app.post('/api/business/:id/campaigns', (req, res) => {
 // live (else 400 'WhatsApp not linked'), and no other campaign may
 // already be sending from that sender (else 409). Legacy 'all'
 // campaigns keep the old any-live-sender check and registry key 'all'.
-app.post('/api/business/:id/campaigns/:campaignId/start', (req, res) => {
-  const id = businessId(req);
-  const business = store.getBusiness(id);
-  const campaign = getCampaign(business, req.params.campaignId);
-  if (!campaign) return res.status(404).json({ error: 'Campaign not found' });
-  if (campaign.status === 'running') return res.status(400).json({ error: 'Campaign is already running' });
-  if (campaign.status === 'done') return res.status(400).json({ error: 'Campaign is already finished' });
+// Shared start machinery for POST .../start and POST .../retry-failed
+// (Retry-failed, 2026-12-11, Worker B): validates the sender is live,
+// enforces one-use-per-lead and the one-run-per-sender registry,
+// converts a draft to a send campaign, sets the campaign running and
+// fires runCampaign in the background. Returns { status, body } —
+// the caller sends it as the response. A refused start leaves the
+// campaign exactly as it was (a failed start never converts a draft
+// and never flips statuses), so retry-failed can roll its reset back
+// on top of this.
+function startCampaignRun(id, business, campaign) {
+  if (campaign.status === 'running') return { status: 400, body: { error: 'Campaign is already running' } };
+  if (campaign.status === 'done') return { status: 400, body: { error: 'Campaign is already finished' } };
   // Resolve 'primary' to the primary digits now — one identity for
   // the live check, the registry and the runner.
   if (campaign.sendFrom === 'primary') {
     const resolved = resolveCampaignSenderDigits(business, 'primary');
-    if (!resolved) return res.status(400).json({ error: 'WhatsApp not linked — link it on the Connect page first' });
+    if (!resolved) return { status: 400, body: { error: 'WhatsApp not linked — link it on the Connect page first' } };
     campaign.sendFrom = resolved;
   }
   const senderDigits = resolveCampaignSenderDigits(business, campaign.sendFrom);
@@ -1393,7 +1427,7 @@ app.post('/api/business/:id/campaigns/:campaignId/start', (req, res) => {
   // a legacy 'all' campaign. A stored-linked flag alone does not
   // count (it survives restarts and dead sockets).
   if (!liveCampaignSenders(business, campaign).length) {
-    return res.status(400).json({ error: 'WhatsApp not linked — link it on the Connect page first' });
+    return { status: 400, body: { error: 'WhatsApp not linked — link it on the Connect page first' } };
   }
   // One-use-per-lead, enforced at Start too: a leads draft may have
   // been saved before any number was linked, so its leads were never
@@ -1407,14 +1441,14 @@ app.post('/api/business/:id/campaigns/:campaignId/start', (req, res) => {
       return !!l && (l.usedBy || []).includes(senderDigits);
     });
     if (blocked.length) {
-      return res.status(400).json({ error: 'Already sent from this number: ' + blocked.map((n) => { const l = byId.get(n.leadId); return (l && l.name ? l.name + ' (' + l.phone + ')' : n.phone); }).join(', ') + ' — pick a different sender or remove them from this campaign' });
+      return { status: 400, body: { error: 'Already sent from this number: ' + blocked.map((n) => { const l = byId.get(n.leadId); return (l && l.name ? l.name + ' (' + l.phone + ')' : n.phone); }).join(', ') + ' — pick a different sender or remove them from this campaign' } };
     }
   }
   // One campaign per sender at a time: a run already active for this
   // sender refuses the start with a 409.
   const runKey = id + ':' + senderDigits;
   if (campaignRuns.has(runKey)) {
-    return res.status(409).json({ error: 'Another campaign is already sending from ' + senderDigits + ' — wait for it to finish or stop it first' });
+    return { status: 409, body: { error: 'Another campaign is already sending from ' + senderDigits + ' — wait for it to finish or stop it first' } };
   }
   // Draft → send conversion happens ONLY after the linked check passes,
   // so a failed start never changes a saved draft.
@@ -1430,7 +1464,70 @@ app.post('/api/business/:id/campaigns/:campaignId/start', (req, res) => {
   // records each result. The runner releases the registry entry when
   // it ends, however it ends.
   runCampaign(id, campaign.id, runKey);
-  res.json({ status: 'running', campaign });
+  return { status: 200, body: { status: 'running', campaign } };
+}
+
+app.post('/api/business/:id/campaigns/:campaignId/start', (req, res) => {
+  const id = businessId(req);
+  const business = store.getBusiness(id);
+  const campaign = getCampaign(business, req.params.campaignId);
+  if (!campaign) return res.status(404).json({ error: 'Campaign not found' });
+  const started = startCampaignRun(id, business, campaign);
+  res.status(started.status).json(started.body);
+});
+
+// Retry the failed numbers of a campaign (2026-12-11, Worker B).
+// Only 'failed' numbers are reset to 'pending' — sent numbers are
+// never re-sent (the runner only picks 'pending') and pending numbers
+// are left alone. The campaign goes back to running through the same
+// start machinery as /start, so the sender gate, per-campaign timer
+// and one-use-per-lead rules all apply. A refused start restores the
+// campaign exactly (failed numbers + status + counts), so a failed
+// retry never strands numbers as pending.
+app.post('/api/business/:id/campaigns/:campaignId/retry-failed', (req, res) => {
+  const id = businessId(req);
+  const business = store.getBusiness(id);
+  const campaign = getCampaign(business, req.params.campaignId);
+  if (!campaign) return res.status(404).json({ error: 'Campaign not found' });
+  if (campaign.status === 'running') return res.status(409).json({ error: 'Campaign is already running — stop it first' });
+  const failed = campaign.numbers.filter((n) => n.status === 'failed');
+  if (!failed.length) return res.status(400).json({ error: 'No failed numbers to retry' });
+  // A run already active on this sender refuses the retry with a 409,
+  // exactly like /start.
+  const senderDigits = resolveCampaignSenderDigits(business, campaign.sendFrom);
+  if (campaignRuns.has(id + ':' + senderDigits)) {
+    return res.status(409).json({ error: 'Another campaign is already sending from ' + senderDigits + ' — wait for it to finish or stop it first' });
+  }
+  // Snapshot the failed numbers + status + counts for rollback.
+  const snapshot = failed.map((n) => ({ n, status: n.status, error: n.error, sentAt: n.sentAt, sentVia: n.sentVia }));
+  const prevStatus = campaign.status;
+  const prevSentCount = campaign.sentCount;
+  const prevFailedCount = campaign.failedCount;
+  for (const n of failed) {
+    n.status = 'pending';
+    n.error = '';
+    delete n.sentAt;
+    delete n.sentVia;
+  }
+  // A finished campaign refuses a start — reopen it as paused first.
+  if (campaign.status === 'done') campaign.status = 'paused';
+  campaign.sentCount = campaign.numbers.filter((x) => x.status === 'sent').length;
+  campaign.failedCount = 0;
+  const started = startCampaignRun(id, business, campaign);
+  if (started.status !== 200) {
+    for (const s of snapshot) {
+      s.n.status = s.status;
+      s.n.error = s.error;
+      if (s.sentAt !== undefined) s.n.sentAt = s.sentAt; else delete s.n.sentAt;
+      if (s.sentVia !== undefined) s.n.sentVia = s.sentVia; else delete s.n.sentVia;
+    }
+    campaign.status = prevStatus;
+    campaign.sentCount = prevSentCount;
+    campaign.failedCount = prevFailedCount;
+    store.saveBusiness(business);
+    return res.status(started.status).json(started.body);
+  }
+  res.json({ status: 'running', campaign, retried: failed.length });
 });
 
 // Change a campaign's sender and/or gap while it is ready, paused or a
@@ -1521,10 +1618,26 @@ app.post('/api/business/:id/campaigns/:campaignId/send-one', async (req, res) =>
       const filePath = path.join(UPLOAD_ROOT, id, media.filename);
       if (fs.existsSync(filePath)) buffer = fs.readFileSync(filePath);
     }
-    await bulk.sendBulkMessage(session.sock, n.phone.replace(/\D/g, '') + '@s.whatsapp.net', media, buffer, text);
+    const pnJid = n.phone.replace(/\D/g, '') + '@s.whatsapp.net';
+    // Same LID send fallback as the runner (see runCampaign above):
+    // a cold PN 400s when the recipient is LID-migrated, so a known
+    // LID is tried first and a bad-request resolves the LID via
+    // onWhatsApp and retries once via @lid on this same socket.
+    const sent = await bulk.sendBulkMessage(session.sock, pnJid, media, buffer, text, {
+      business,
+      isBadRequestError: whatsapp.isBadRequestError,
+      alternateJidFor: whatsapp.alternateJidFor,
+      onLidLearned: async (lid, phone) => {
+        business.lidToPhone = business.lidToPhone || {};
+        business.lidToPhone[lid] = phone;
+        store.saveBusiness(business);
+      },
+    });
     n.status = 'sent';
     n.error = '';
     n.sentVia = via;
+    n.sentJid = (sent && sent.jid) ? sent.jid : pnJid;
+    n.viaLid = !!(sent && sent.viaLid);
     n.sentAt = new Date().toISOString();
     // Same bookkeeping as the runner: Client record + lead used-by.
     if (campaign.saveAsClients !== false) {
@@ -1533,7 +1646,9 @@ app.post('/api/business/:id/campaigns/:campaignId/send-one', async (req, res) =>
     if (n.leadId) markLeadSent(business, n.leadId, via);
   } catch (e) {
     n.status = 'failed';
-    n.error = String((e && e.message) || e).slice(0, 120);
+    // Plain-language reason for a bad-request (see runCampaign) — the
+    // raw Baileys error stays in the server log, never in the UI.
+    n.error = bulk.plainBulkFailureReason(e).slice(0, 120);
     campaign.failedCount = campaign.numbers.filter((x) => x.status === 'failed').length;
     campaign.sentCount = campaign.numbers.filter((x) => x.status === 'sent').length;
     store.saveBusiness(business);
@@ -1613,6 +1728,45 @@ function appendCampaignLeads(business, incoming, source) {
   return { imported, skipped };
 }
 
+// Sync campaign leads from the live board for one business. This is
+// the ONE board-import core: the manual import route and the
+// automatic 6h timer both call it, so the two paths can never drift
+// apart. Fetch + append + record the last-sync result, then save.
+// The dedupe in appendCampaignLeads covers every existing lead —
+// consumed or used — so a consumed lead is never re-imported and an
+// existing lead's usedBy/consumed is never touched; only brand-new
+// leads are appended. Manually-added leads (boardId null) are only
+// ever skipped-by-duplicate, never modified. Returns
+// { imported, skipped, source }. On a fetch failure it still records
+// the failure on the business (lastBoardSync.error), saves, and
+// rethrows — the caller decides the HTTP status; the timer just logs
+// it and retries next cycle.
+async function syncBoardLeads(businessId) {
+  const business = store.getBusiness(businessId);
+  const mod = loadBoardLeads();
+  if (!mod || typeof mod.fetchBoardLeads !== 'function') {
+    const err = 'Board leads module (src/board-leads.js) is not installed yet';
+    business.lastBoardSync = { at: new Date().toISOString(), imported: 0, skipped: 0, source: null, error: err };
+    store.saveBusiness(business);
+    throw new Error(err);
+  }
+  try {
+    const fetched = await mod.fetchBoardLeads();
+    const result = appendCampaignLeads(business, (fetched && fetched.leads) || [], 'board');
+    const source = (fetched && fetched.source) || 'board';
+    business.lastBoardSync = { at: new Date().toISOString(), imported: result.imported, skipped: result.skipped, source };
+    store.saveBusiness(business);
+    console.log(`Board sync (${businessId}): imported ${result.imported}, skipped ${result.skipped} (source ${source})`);
+    return { imported: result.imported, skipped: result.skipped, source };
+  } catch (e) {
+    const msg = String((e && e.message) || e).slice(0, 200);
+    business.lastBoardSync = { at: new Date().toISOString(), imported: 0, skipped: 0, source: null, error: msg };
+    store.saveBusiness(business);
+    console.error(`Board sync (${businessId}) failed: ${msg}`);
+    throw e;
+  }
+}
+
 // List campaign leads. ?sender=<digits> marks each lead with
 // availableToSender — false when the lead is consumed or this sender
 // already used it. Without a sender, availableToSender is just
@@ -1633,7 +1787,10 @@ app.get('/api/business/:id/campaign-leads', (req, res) => {
       : !(l.consumed === true),
     source: l.source || 'board',
   }));
-  res.json({ leads, total: leads.length });
+  // Last automatic/manual board sync for this business (see
+  // syncBoardLeads): { at, imported, skipped, source, error? } or
+  // null when no board sync has ever run.
+  res.json({ leads, total: leads.length, lastBoardSync: business.lastBoardSync || null });
 });
 
 // Import campaign leads. { source: 'board' } pulls the live board via
@@ -1653,10 +1810,11 @@ app.post('/api/business/:id/campaign-leads/import', async (req, res) => {
       if (typeof mod.fetchBoardLeads !== 'function') {
         return res.status(503).json({ error: 'Board leads module (src/board-leads.js) is not installed yet — the board import lands with Worker B' });
       }
-      const fetched = await mod.fetchBoardLeads();
-      const result = appendCampaignLeads(business, (fetched && fetched.leads) || [], 'board');
-      store.saveBusiness(business);
-      return res.json({ imported: result.imported, skipped: result.skipped, source: (fetched && fetched.source) || 'board' });
+      // Shared core with the automatic sync (syncBoardLeads) — same
+      // fetch, same dedupe, same last-sync record. Response shape
+      // unchanged: { imported, skipped, source }.
+      const result = await syncBoardLeads(id);
+      return res.json({ imported: result.imported, skipped: result.skipped, source: result.source });
     }
     if (Array.isArray(b.leads) || (b.leads && typeof b.leads === 'object')) {
       const parsed = mod.parseBoardLeads(b.leads);
@@ -1756,4 +1914,34 @@ app.listen(PORT, () => {
   // has to lie about it). Runs in the background; a failed restore is
   // logged, never fatal to boot.
   whatsapp.restoreLinkedSessions().catch((e) => console.error('Session restore failed:', (e && e.message) || e));
+
+  // AUTOMATIC BOARD-LEADS SYNC (2026-12-11, Zaib: leads must keep
+  // uploading non-stop): the board hunt adds leads every 6h, so the
+  // bot pulls them on the same cadence — once a few minutes after
+  // boot (a fresh deploy picks up new leads without waiting 6h) and
+  // then every 6h. In-process timer only: no cron job, no new
+  // dependency. Only the musa-social-store business is synced. A
+  // failed fetch is logged + recorded on the business (lastBoardSync)
+  // and retried next cycle — it never crashes the process and never
+  // wipes existing leads. Overlapping runs are skipped (a slow fetch
+  // must not stack up). Env overrides exist for tests only:
+  // BOARD_SYNC_INTERVAL_MS / BOARD_SYNC_BOOT_DELAY_MS.
+  const BOARD_SYNC_INTERVAL_MS = Number(process.env.BOARD_SYNC_INTERVAL_MS) > 0
+    ? Number(process.env.BOARD_SYNC_INTERVAL_MS) : 6 * 60 * 60 * 1000;
+  const BOARD_SYNC_BOOT_DELAY_MS = Number(process.env.BOARD_SYNC_BOOT_DELAY_MS) >= 0
+    ? Number(process.env.BOARD_SYNC_BOOT_DELAY_MS) : 3 * 60 * 1000;
+  let boardSyncRunning = false;
+  async function runBoardAutoSync() {
+    if (boardSyncRunning) return;
+    boardSyncRunning = true;
+    try { await syncBoardLeads('musa-social-store'); }
+    catch (_) { /* syncBoardLeads already logged + recorded the failure */ }
+    finally { boardSyncRunning = false; }
+  }
+  setTimeout(runBoardAutoSync, BOARD_SYNC_BOOT_DELAY_MS);
+  setInterval(runBoardAutoSync, BOARD_SYNC_INTERVAL_MS);
 });
+
+// Exported for tests (test-board-auto-sync.js drives syncBoardLeads
+// directly + over HTTP). Requiring this module still boots the server.
+module.exports = { app, syncBoardLeads, appendCampaignLeads };
