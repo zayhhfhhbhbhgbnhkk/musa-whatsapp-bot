@@ -35,6 +35,25 @@ const leads = require('./src/leads');
 const ai = require('./src/ai');
 const linkSetup = require('./src/linkSetup');
 const bulk = require('./src/bulk');
+const clients = require('./src/clients');
+
+// Board-leads import (Campaigns v2, 2026-12-11): src/board-leads.js
+// is Worker B's module — parseBoardLeads(data) and fetchBoardLeads().
+// Loaded lazily so a missing module never crashes boot: the import
+// route answers 503 until the module lands. Never stubbed here.
+let boardLeadsModule = null;
+let boardLeadsMissing = false;
+function loadBoardLeads() {
+  if (boardLeadsModule) return boardLeadsModule;
+  if (boardLeadsMissing) return null;
+  try {
+    boardLeadsModule = require('./src/board-leads');
+    return boardLeadsModule;
+  } catch (_) {
+    boardLeadsMissing = true;
+    return null;
+  }
+}
 const { execFile } = require('child_process');
 const os = require('os');
 
@@ -983,49 +1002,120 @@ function getCampaign(business, campaignId) {
 // 'primary' -> [primary]; 'all' -> every stored-linked number, in
 // accounts[] order; a specific phone -> [that phone]. The first entry
 // is the chosen sender when live; the rest are the fallback, in order
-// — the same fallback philosophy as lead alerts.
+// — the same fallback philosophy as lead alerts. (Campaigns v2,
+// 2026-12-11: 'all' survives ONLY for legacy campaigns created before
+// v2 — new campaigns run on exactly ONE number, so liveCampaignSenders
+// is the legacy path and single-sender campaigns never fall back to
+// another number.)
 function liveCampaignSenders(business, campaign) {
   const candidates = bulk.senderCandidates(whatsapp.ensureAccounts(business), campaign && campaign.sendFrom);
   const live = new Set(whatsapp.liveSenderPhones(business && business.id));
   return candidates.filter((p) => live.has(p));
 }
 
+// Per-sender run registry (Campaigns v2, 2026-12-11): one campaign
+// may send from a number at a time. Key is businessId:senderDigits;
+// legacy 'all' campaigns use businessId:all. An entry is set by the
+// start route and removed by runCampaign when it ends (done / paused
+// / error), so a second campaign on the same sender gets a 409 while
+// the first is still running.
+const campaignRuns = new Map();
+
+// Resolve a campaign's sendFrom to the single sender digits it will
+// actually use. 'primary' -> the first account's digits; a digits
+// sendFrom passes through; 'all' (legacy only) stays 'all'.
+function resolveCampaignSenderDigits(business, sendFrom) {
+  const sf = sendFrom === undefined || sendFrom === null ? 'primary' : String(sendFrom).trim();
+  if (sf === 'all') return 'all';
+  if (sf === 'primary') {
+    const accounts = whatsapp.ensureAccounts(business);
+    return accounts.length ? String(accounts[0].phone).replace(/\D/g, '') : '';
+  }
+  return sf.replace(/\D/g, '');
+}
+
 // Validate the sender settings shared by campaign create and the
-// settings endpoint. sendFrom: 'primary' (default), 'all', or a phone
-// that is one of the business's accounts. Per-campaign gap control was
-// REMOVED (2026-12-11): gapValue / gapSeconds in the body are ignored
-// and every campaign gets gapSeconds null — the runner paces with the
-// business's bulkGapSeconds (or the 8–15s random pacing when null).
-// `current` is the campaign being edited (settings) or null (create):
-// fields the body does not carry keep their current value. gapUnit
-// stays on the record for backward compat with old records ('seconds'
-// for new campaigns). Returns { sendFrom, gapSeconds, gapUnit } or
-// { error }.
-function parseCampaignSettings(business, body, current) {
+// settings endpoint. Campaigns v2 (2026-12-11): a campaign runs on
+// ONE number only — sendFrom is 'primary' (the first account) or one
+// of the business's STORED-LINKED account phones; 'all' is REJECTED
+// for new campaigns. `opts.allowUnlinked` (drafts only): a draft
+// sends nothing, so it may be SAVED before any number is linked —
+// the sender is validated again at Start. Returns
+// { sendFrom, gapSeconds, gapUnit } or { error }.
+function parseCampaignSettings(business, body, current, opts) {
   const b = body || {};
   let sendFrom = (current && current.sendFrom) || 'primary';
   if (b.sendFrom !== undefined && b.sendFrom !== null && String(b.sendFrom).trim() !== '') {
     const sf = String(b.sendFrom).trim();
-    if (sf === 'primary' || sf === 'all') {
-      sendFrom = sf;
+    if (sf === 'all') {
+      return { error: 'Campaigns run on one number — pick a sender (the primary number or one of your linked numbers)' };
+    }
+    const accounts = whatsapp.ensureAccounts(business);
+    if (sf === 'primary') {
+      const primary = accounts.length ? accounts[0] : null;
+      if ((!primary || primary.linked !== true) && !(opts && opts.allowUnlinked)) {
+        return { error: 'No linked WhatsApp number to send from — link the primary number on the Connect page first' };
+      }
+      sendFrom = 'primary';
     } else {
       const digits = sf.replace(/\D/g, '');
-      const accounts = whatsapp.ensureAccounts(business);
-      if (!digits || !accounts.some((a) => a.phone === digits)) {
-        return { error: 'Send from must be the primary number, all linked numbers, or one of your linked numbers' };
+      if (!digits || !accounts.some((a) => a.phone === digits && (a.linked === true || (opts && opts.allowUnlinked)))) {
+        return { error: 'Send from must be the primary number or one of your linked numbers' };
       }
       sendFrom = digits;
     }
   }
-  const gapSeconds = null;
-  const gapUnit = (current && current.gapUnit) || 'seconds';
+  let gapSeconds = (current && typeof current.gapSeconds === 'number') ? current.gapSeconds : null;
+  let gapUnit = (current && current.gapUnit) || 'seconds';
+  if (b.gapValue !== undefined || b.gapSeconds !== undefined) {
+    const parsed = bulk.parseGap(b.gapValue !== undefined ? b.gapValue : b.gapSeconds, b.gapUnit || gapUnit);
+    if (parsed.error) return { error: parsed.error };
+    gapSeconds = parsed.seconds;
+    gapUnit = (b.gapUnit === 'minutes' || b.gapUnit === 'seconds') ? b.gapUnit : 'seconds';
+  } else if (b.gapUnit !== undefined) {
+    gapUnit = b.gapUnit === 'minutes' ? 'minutes' : 'seconds';
+  }
   return { sendFrom, gapSeconds, gapUnit };
+}
+
+// Mark one campaign-lead number as sent from a sender (Campaigns v2):
+// append the sender digits to the lead's usedBy, and set consumed
+// when usedBy now covers ALL currently-linked sender digits — the
+// lead is one-use per sender, so it is done only once every linked
+// number has sent it. Mutates the business record in place; the
+// caller saves it.
+function markLeadSent(business, leadId, senderDigits) {
+  const leads = Array.isArray(business.campaignLeads) ? business.campaignLeads : [];
+  const lead = leads.find((l) => l && l.id === leadId);
+  if (!lead) return;
+  lead.usedBy = Array.isArray(lead.usedBy) ? lead.usedBy : [];
+  if (senderDigits && !lead.usedBy.includes(senderDigits)) lead.usedBy.push(senderDigits);
+  const linkedSenders = whatsapp.ensureAccounts(business)
+    .filter((a) => a && a.linked === true && a.phone)
+    .map((a) => String(a.phone).replace(/\D/g, ''));
+  lead.consumed = linkedSenders.length > 0 && linkedSenders.every((p) => lead.usedBy.includes(p));
 }
 
 // Send campaigns run one by one through the linked session. Runs in the
 // background (the endpoint returns immediately) and never crashes the
 // server: every single send is try/caught and recorded on its number.
-async function runCampaign(businessId, campaignId) {
+// Send campaigns run one by one through the linked session. Runs in the
+// background (the endpoint returns immediately) and never crashes the
+// server: every single send is try/caught and recorded on its number.
+// Campaigns v2 (2026-12-11): one campaign per sender at a time (the
+// start route holds the registry entry; it is released here in the
+// finally, on done / pause / error). A single-sender campaign sends
+// ONLY from its sender — no fallback to another number; when that
+// sender is not live the campaign pauses exactly as before. Legacy
+// 'all' campaigns keep the old round-robin across live senders.
+// Gap per send: the campaign's own gapSeconds, else the business's
+// global bulkGapSeconds, else 8–15s random. Each recipient gets its
+// own message when it has one (leads campaigns), else the shared
+// campaign message. Every successful send records sentAt + sentVia,
+// saves a Client (in send order, when saveAsClients) and, for a lead
+// number, marks the lead used by this sender (consumed once every
+// linked sender has sent it).
+async function runCampaign(businessId, campaignId, runKey) {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   // Chunked wait: sleep in 1-second slices and re-read the campaign
   // status each second, so an urgent Stop takes effect within ~1s
@@ -1058,23 +1148,24 @@ async function runCampaign(businessId, campaignId) {
       }
     }
     let first = true;
-    let roundRobin = 0; // per-run index for sendFrom 'all'
+    let roundRobin = 0; // per-run index for legacy sendFrom 'all'
     for (;;) {
       let business = store.getBusiness(businessId);
       let campaign = getCampaign(business, campaignId);
       if (!campaign || campaign.type !== 'send' || campaign.status !== 'running') return;
       let n = campaign.numbers.find((x) => x.status === 'pending');
       if (!n) break;
-      // Pacing (2026-12-11): the business's global bulkGapSeconds when
-      // set, else the 8–15 random seconds. The campaign's own
-      // gapSeconds is IGNORED — per-campaign gap control was removed.
-      // The first number goes out immediately. waitPaced sleeps in 1s
-      // slices, so Stop still takes effect within ~1s even on a
-      // 60-minute gap.
+      // Pacing (Campaigns v2): the campaign's own gapSeconds when set,
+      // else the business's global bulkGapSeconds, else the 8–15
+      // random seconds. The first number goes out immediately.
+      // waitPaced sleeps in 1s slices, so Stop still takes effect
+      // within ~1s even on a 60-minute gap.
       if (!first) {
-        const gap = (typeof business.bulkGapSeconds === 'number' && business.bulkGapSeconds > 0)
-          ? business.bulkGapSeconds
-          : (8 + Math.floor(Math.random() * 8));
+        const gap = (typeof campaign.gapSeconds === 'number' && campaign.gapSeconds > 0)
+          ? campaign.gapSeconds
+          : (typeof business.bulkGapSeconds === 'number' && business.bulkGapSeconds > 0)
+            ? business.bulkGapSeconds
+            : (8 + Math.floor(Math.random() * 8));
         if (!(await waitPaced(gap))) return;
         // Re-read after the wait: a Stop may have landed mid-wait, and
         // the send below must not go out after a stop.
@@ -1086,9 +1177,9 @@ async function runCampaign(businessId, campaignId) {
       }
       first = false;
       // Sender for THIS number: the campaign's candidates intersected
-      // with the numbers live right now. 'all' rotates round-robin
-      // across the live list; primary/specific uses that phone when
-      // live, else the first other live sender in accounts[] order.
+      // with the numbers live right now. Legacy 'all' rotates
+      // round-robin across the live list; a single-sender campaign
+      // uses its one sender ONLY — no fallback to another number.
       // NO live sender: mark this number failed ('WhatsApp not
       // linked') and STOP the run — never spin on a dead link. The
       // campaign is paused, so Continue resumes it once a number
@@ -1106,17 +1197,29 @@ async function runCampaign(businessId, campaignId) {
       const via = campaign.sendFrom === 'all'
         ? liveSenders[roundRobin++ % liveSenders.length]
         : liveSenders[0];
+      // Per-recipient message (Campaigns v2): a leads number carries
+      // its own message; everyone else gets the shared campaign text.
+      const text = (n.message && String(n.message).trim()) ? n.message : campaign.message;
       try {
         const session = whatsapp.getSession(businessId, via);
         if (!session.sock || !whatsapp.isLiveLinked(businessId, via)) {
           throw new Error('WhatsApp got disconnected');
         }
-        await bulk.sendBulkMessage(session.sock, n.phone.replace(/\D/g, '') + '@s.whatsapp.net', bulkMedia, bulkBuffer, campaign.message);
+        await bulk.sendBulkMessage(session.sock, n.phone.replace(/\D/g, '') + '@s.whatsapp.net', bulkMedia, bulkBuffer, text);
         n.status = 'sent';
         n.error = '';
         n.sentVia = via;
+        n.sentAt = new Date().toISOString();
         // Lifetime counter for the admin dashboard (saved on disk).
         stats.inc('campaignMessages');
+        // Client record (Campaigns v2): one per campaign+phone, in
+        // send order, named from the single persistent counter.
+        if (campaign.saveAsClients !== false) {
+          clients.saveClient(business, { phone: n.phone, campaignId: campaign.id, campaignName: campaign.name || '', message: text });
+        }
+        // Lead bookkeeping (Campaigns v2): this sender has now used
+        // the lead; consumed once every linked sender has.
+        if (n.leadId) markLeadSent(business, n.leadId, via);
       } catch (e) {
         n.status = 'failed';
         n.error = String((e && e.message) || e).slice(0, 120);
@@ -1138,21 +1241,36 @@ async function runCampaign(businessId, campaignId) {
     }
   } catch (e) {
     console.error('Bulk campaign failed:', e && e.message);
+  } finally {
+    // Release this sender for the next campaign, however the run ended.
+    if (runKey) campaignRuns.delete(runKey);
   }
 }
 
 // Create a campaign. Draft = instant, nothing is sent. Send = ready to start.
+// Campaigns v2 (2026-12-11): three kinds —
+//   manual: body.numbers pasted as before (existing parseNumbers);
+//   pool:   body.numbers must be numbers THIS business claimed from
+//           the number pool (business.claimedPhones) — an unclaimed
+//           number is refused with a clear error naming it;
+//   leads:  body.leadIds[] builds the numbers from
+//           business.campaignLeads — each number carries its own
+//           message + leadId, and the shared message is '' (a leads
+//           campaign needs no shared message). A lead already used by
+//           the chosen sender is refused, naming it.
+// Sender: exactly ONE number — 'primary' or one stored-linked account
+// phone; 'all' is rejected for new campaigns. Per-campaign gap:
+// body.gapValue/gapUnit via bulk.parseGap (5–3600s), null = the
+// Settings default. saveAsClients defaults true. Draft behaviour
+// unchanged (wa.me links; for leads drafts each link carries that
+// number's own message — see GET one campaign).
 app.post('/api/business/:id/campaigns', (req, res) => {
   const id = businessId(req);
   const business = store.getBusiness(id);
   const b = req.body || {};
-  const message = String(b.message || '').trim();
+  const kind = (b.kind === 'pool' || b.kind === 'leads') ? b.kind : 'manual';
   const type = b.type === 'draft' ? 'draft' : 'send';
-  if (!message) return res.status(400).json({ error: 'message is required — write the message to send' });
-  const parsed = bulk.parseNumbers(b.numbers || '');
-  if (!parsed.valid.length) {
-    return res.status(400).json({ error: 'No valid numbers found — enter numbers like +923106865269, one per line or separated by commas', valid: 0, duplicates: parsed.duplicates, invalid: parsed.invalid });
-  }
+  const message = String(b.message || '').trim();
   // Optional attachment (2026-11-21, Zaib): one picture, video or voice
   // note, uploaded first on the Media page or in the wizard. It must
   // exist in this business's media — a made-up id is refused.
@@ -1162,22 +1280,78 @@ app.post('/api/business/:id/campaigns', (req, res) => {
     if (!item) return res.status(400).json({ error: 'Attachment not found — upload the picture, video or voice note first' });
     mediaId = item.id; mediaKind = item.kind; mediaName = item.originalName || item.filename;
   }
-  // Sender (2026-12-10, Zaib): which number(s) send. The gap between
-  // sends is the business's global bulkGapSeconds (Business Settings),
-  // not a per-campaign setting. Defaults keep the old behaviour:
-  // primary number, 8–15s random pacing.
-  const settings = parseCampaignSettings(business, b, null);
+  // Sender (Campaigns v2): exactly one number. Validated BEFORE the
+  // numbers, because a leads campaign needs the resolved sender
+  // digits to refuse leads it already used. DRAFTS are exempt: a
+  // draft sends nothing, so it may be saved before any number is
+  // linked — the sender is validated again at Start.
+  const settings = parseCampaignSettings(business, b, null, { allowUnlinked: type === 'draft' });
   if (settings.error) return res.status(400).json({ error: settings.error });
+  const senderDigits = resolveCampaignSenderDigits(business, settings.sendFrom);
+  if ((!senderDigits || senderDigits === 'all') && type !== 'draft') {
+    return res.status(400).json({ error: 'No linked WhatsApp number to send from — link a number on the Connect page first' });
+  }
+  const pendingStatus = type === 'draft' ? 'draft' : 'pending';
+  let numbers = [];
+  let valid = 0, duplicates = 0, invalid = [];
+  if (kind === 'leads') {
+    // A leads campaign needs no shared message — each recipient has
+    // its own. (Manual / pool campaigns still require one, below.)
+    const leadIds = Array.isArray(b.leadIds) ? b.leadIds.map((v) => String(v)) : [];
+    if (!leadIds.length) {
+      return res.status(400).json({ error: 'leadIds is required — pick at least one campaign lead' });
+    }
+    const byId = new Map((business.campaignLeads || []).map((l) => [l.id, l]));
+    const missing = leadIds.filter((leadId) => !byId.has(leadId));
+    if (missing.length) {
+      return res.status(400).json({ error: 'Campaign lead not found: ' + missing.join(', ') });
+    }
+    const blocked = leadIds.map((leadId) => byId.get(leadId)).filter((l) => senderDigits && (l.usedBy || []).includes(senderDigits));
+    if (blocked.length) {
+      return res.status(400).json({ error: 'Already sent from this number: ' + blocked.map((l) => (l.name ? l.name + ' (' + l.phone + ')' : l.phone)).join(', ') + ' — pick a different sender or remove them from this campaign' });
+    }
+    numbers = leadIds.map((leadId) => {
+      const l = byId.get(leadId);
+      return { phone: l.phone, status: pendingStatus, error: '', message: l.message, leadId: l.id };
+    });
+    valid = numbers.length;
+  } else {
+    if (!message) return res.status(400).json({ error: 'message is required — write the message to send' });
+    const parsed = bulk.parseNumbers(b.numbers || '');
+    if (!parsed.valid.length) {
+      return res.status(400).json({ error: 'No valid numbers found — enter numbers like +923106865269, one per line or separated by commas', valid: 0, duplicates: parsed.duplicates, invalid: parsed.invalid });
+    }
+    valid = parsed.valid.length; duplicates = parsed.duplicates; invalid = parsed.invalid;
+    if (kind === 'pool') {
+      // Claimed numbers only: the business's claimedPhones (plus the
+      // legacy single claimedPhone). Anything else is refused, naming
+      // the numbers — a pool number claimed by another business or
+      // never claimed at all must never ride a campaign.
+      const claimed = new Set(
+        [...(business.claimedPhones || []), business.claimedPhone]
+          .map((v) => String(v || '').replace(/\D/g, ''))
+          .filter(Boolean)
+      );
+      const unclaimed = parsed.valid.filter((v) => !claimed.has(v.phone.replace(/\D/g, '')));
+      if (unclaimed.length) {
+        return res.status(400).json({ error: 'These numbers are not claimed by this business — claim them from the number pool first: ' + unclaimed.map((v) => v.phone).join(', ') });
+      }
+    }
+    numbers = parsed.valid.map((v) => ({ phone: v.phone, status: pendingStatus, error: '' }));
+  }
   business.campaigns = business.campaigns || [];
   const campaign = {
     id: 'cmp_' + Date.now(),
     type,
+    kind,
+    name: String(b.name || '').trim(),
     message,
     mediaId, mediaKind, mediaName,
     sendFrom: settings.sendFrom,
     gapSeconds: settings.gapSeconds,
     gapUnit: settings.gapUnit,
-    numbers: parsed.valid.map((v) => ({ phone: v.phone, status: type === 'draft' ? 'draft' : 'pending', error: '' })),
+    saveAsClients: b.saveAsClients !== false,
+    numbers,
     status: type === 'draft' ? 'draft' : 'ready',
     createdAt: new Date().toISOString(),
     sentCount: 0,
@@ -1185,14 +1359,20 @@ app.post('/api/business/:id/campaigns', (req, res) => {
   };
   business.campaigns.push(campaign);
   store.saveBusiness(business);
-  res.status(201).json({ campaign, valid: parsed.valid.length, duplicates: parsed.duplicates, invalid: parsed.invalid });
+  res.status(201).json({ campaign, valid, duplicates, invalid });
 });
 
 // Start a campaign (async — returns immediately, sends in background).
 // Send campaigns start as-is. A DRAFT campaign becomes a send campaign
-// when the owner starts it: the BOT sends it from the server, 8–15s
-// apart — the owner's phone WhatsApp never opens. A draft just sits
-// saved on the board until the owner taps Send all now / Start.
+// when the owner starts it: the BOT sends it from the server — the
+// owner's phone WhatsApp never opens. A draft just sits saved on the
+// board until the owner taps Send all now / Start.
+// Campaigns v2 (2026-12-11): 'primary' resolves to the primary digits
+// here and is stored back on the record, so the run registry, the
+// runner and sentVia all use one identity. The single sender must be
+// live (else 400 'WhatsApp not linked'), and no other campaign may
+// already be sending from that sender (else 409). Legacy 'all'
+// campaigns keep the old any-live-sender check and registry key 'all'.
 app.post('/api/business/:id/campaigns/:campaignId/start', (req, res) => {
   const id = businessId(req);
   const business = store.getBusiness(id);
@@ -1200,12 +1380,41 @@ app.post('/api/business/:id/campaigns/:campaignId/start', (req, res) => {
   if (!campaign) return res.status(404).json({ error: 'Campaign not found' });
   if (campaign.status === 'running') return res.status(400).json({ error: 'Campaign is already running' });
   if (campaign.status === 'done') return res.status(400).json({ error: 'Campaign is already finished' });
+  // Resolve 'primary' to the primary digits now — one identity for
+  // the live check, the registry and the runner.
+  if (campaign.sendFrom === 'primary') {
+    const resolved = resolveCampaignSenderDigits(business, 'primary');
+    if (!resolved) return res.status(400).json({ error: 'WhatsApp not linked — link it on the Connect page first' });
+    campaign.sendFrom = resolved;
+  }
+  const senderDigits = resolveCampaignSenderDigits(business, campaign.sendFrom);
   // At least one of the campaign's chosen senders must be live right
-  // now — the primary for 'primary', any linked number for 'all', or
-  // that number for a specific phone. A stored-linked flag alone does
-  // not count (it survives restarts and dead sockets).
+  // now — the single sender for a v2 campaign, any linked number for
+  // a legacy 'all' campaign. A stored-linked flag alone does not
+  // count (it survives restarts and dead sockets).
   if (!liveCampaignSenders(business, campaign).length) {
     return res.status(400).json({ error: 'WhatsApp not linked — link it on the Connect page first' });
+  }
+  // One-use-per-lead, enforced at Start too: a leads draft may have
+  // been saved before any number was linked, so its leads were never
+  // checked at create time. Refuse the start (naming the leads) when
+  // this sender already used any of them.
+  if (campaign.kind === 'leads') {
+    const byId = new Map((business.campaignLeads || []).map((l) => [l.id, l]));
+    const blocked = campaign.numbers.filter((n) => {
+      if ((n.status !== 'pending' && n.status !== 'draft') || !n.leadId) return false;
+      const l = byId.get(n.leadId);
+      return !!l && (l.usedBy || []).includes(senderDigits);
+    });
+    if (blocked.length) {
+      return res.status(400).json({ error: 'Already sent from this number: ' + blocked.map((n) => { const l = byId.get(n.leadId); return (l && l.name ? l.name + ' (' + l.phone + ')' : n.phone); }).join(', ') + ' — pick a different sender or remove them from this campaign' });
+    }
+  }
+  // One campaign per sender at a time: a run already active for this
+  // sender refuses the start with a 409.
+  const runKey = id + ':' + senderDigits;
+  if (campaignRuns.has(runKey)) {
+    return res.status(409).json({ error: 'Another campaign is already sending from ' + senderDigits + ' — wait for it to finish or stop it first' });
   }
   // Draft → send conversion happens ONLY after the linked check passes,
   // so a failed start never changes a saved draft.
@@ -1215,17 +1424,21 @@ app.post('/api/business/:id/campaigns/:campaignId/start', (req, res) => {
   }
   campaign.status = 'running';
   store.saveBusiness(business);
-  // Fire and forget — the runner paces sends (8–15s by default, or the
-  // business's global bulkGapSeconds) and records each result.
-  runCampaign(id, campaign.id);
+  campaignRuns.set(runKey, campaign.id);
+  // Fire and forget — the runner paces sends (the campaign's own gap,
+  // else the business's global bulkGapSeconds, else 8–15s random) and
+  // records each result. The runner releases the registry entry when
+  // it ends, however it ends.
+  runCampaign(id, campaign.id, runKey);
   res.json({ status: 'running', campaign });
 });
 
-// Change a campaign's sender while it is ready, paused or a
+// Change a campaign's sender and/or gap while it is ready, paused or a
 // draft. A running or finished campaign cannot change mid-flight —
-// stop it first. Same validation as create; fields the body does not
-// carry keep their current value. (The gap is a global business
-// setting now, not a per-campaign setting.)
+// stop it first. Same validation as create: exactly one linked
+// sender ('all' is rejected), gap via bulk.parseGap (5–3600s, null =
+// Settings default); fields the body does not carry keep their
+// current value. (Campaigns v2, 2026-12-11: per-campaign gap is back.)
 app.post('/api/business/:id/campaigns/:campaignId/settings', (req, res) => {
   const id = businessId(req);
   const business = store.getBusiness(id);
@@ -1234,7 +1447,7 @@ app.post('/api/business/:id/campaigns/:campaignId/settings', (req, res) => {
   if (!['ready', 'paused', 'draft'].includes(campaign.status)) {
     return res.status(400).json({ error: 'Campaign settings can only be changed while it is ready, paused or a draft — stop a running campaign first' });
   }
-  const parsed = parseCampaignSettings(business, req.body || {}, campaign);
+  const parsed = parseCampaignSettings(business, req.body || {}, campaign, { allowUnlinked: campaign.type === 'draft' });
   if (parsed.error) return res.status(400).json({ error: parsed.error });
   campaign.sendFrom = parsed.sendFrom;
   campaign.gapSeconds = parsed.gapSeconds;
@@ -1272,7 +1485,9 @@ app.get('/api/business/:id/campaigns/:campaignId', (req, res) => {
   if (!campaign) return res.status(404).json({ error: 'Campaign not found' });
   const out = { ...campaign };
   if (campaign.type === 'draft') {
-    out.numbers = campaign.numbers.map((n) => ({ ...n, waLink: bulk.waLink(n.phone, campaign.message) }));
+    // Each draft link carries that number's own message when it has
+    // one (leads drafts), else the shared campaign message.
+    out.numbers = campaign.numbers.map((n) => ({ ...n, waLink: bulk.waLink(n.phone, (n.message && String(n.message).trim()) ? n.message : campaign.message) }));
   }
   res.json({ campaign: out });
 });
@@ -1293,6 +1508,9 @@ app.post('/api/business/:id/campaigns/:campaignId/send-one', async (req, res) =>
   const liveSenders = liveCampaignSenders(business, campaign);
   if (!liveSenders.length) return res.status(400).json({ error: 'WhatsApp not linked — link it on the Connect page first' });
   const via = liveSenders[0];
+  // Per-recipient message (Campaigns v2): a leads number carries its
+  // own message, everyone else the shared campaign text.
+  const text = (n.message && String(n.message).trim()) ? n.message : campaign.message;
   try {
     const session = whatsapp.getSession(id, via);
     if (!session.sock || !whatsapp.isLiveLinked(id, via)) throw new Error('WhatsApp not linked');
@@ -1303,10 +1521,16 @@ app.post('/api/business/:id/campaigns/:campaignId/send-one', async (req, res) =>
       const filePath = path.join(UPLOAD_ROOT, id, media.filename);
       if (fs.existsSync(filePath)) buffer = fs.readFileSync(filePath);
     }
-    await bulk.sendBulkMessage(session.sock, n.phone.replace(/\D/g, '') + '@s.whatsapp.net', media, buffer, campaign.message);
+    await bulk.sendBulkMessage(session.sock, n.phone.replace(/\D/g, '') + '@s.whatsapp.net', media, buffer, text);
     n.status = 'sent';
     n.error = '';
     n.sentVia = via;
+    n.sentAt = new Date().toISOString();
+    // Same bookkeeping as the runner: Client record + lead used-by.
+    if (campaign.saveAsClients !== false) {
+      clients.saveClient(business, { phone: n.phone, campaignId: campaign.id, campaignName: campaign.name || '', message: text });
+    }
+    if (n.leadId) markLeadSent(business, n.leadId, via);
   } catch (e) {
     n.status = 'failed';
     n.error = String((e && e.message) || e).slice(0, 120);
@@ -1320,6 +1544,193 @@ app.post('/api/business/:id/campaigns/:campaignId/send-one', async (req, res) =>
   if (campaign.numbers.every((x) => x.status === 'sent')) campaign.status = 'done';
   store.saveBusiness(business);
   res.json({ campaign, number: n });
+});
+
+
+// --- Campaigns v2: clients, campaign leads, do-not-reply (2026-12-11) ---
+
+// List the saved Clients, newest last (send order), plus the number
+// the next Client will get.
+app.get('/api/business/:id/clients', (req, res) => {
+  const business = store.getBusiness(businessId(req));
+  res.json({
+    clients: clients.listClients(business),
+    nextClientNumber: (typeof business.clientCounter === 'number' ? business.clientCounter : 0) + 1,
+    nextClientName: clients.nextClientName(business),
+  });
+});
+
+// Normalize a board/import phone for campaign leads: the platform's
+// Pakistani normalization first, then a plain 10–15 digit
+// international number as-is. Returns the +digits form or null.
+function normalizeLeadPhone(raw) {
+  const pk = bulk.normalizeNumber(raw);
+  if (pk) return pk;
+  const d = String(raw || '').replace(/\D/g, '');
+  if (d.length >= 10 && d.length <= 15) return '+' + d;
+  return null;
+}
+
+// Append parsed board leads to business.campaignLeads, deduping by
+// boardId first, then by phone+message. A lead with no usable phone
+// or no message counts as skipped, not imported. Returns
+// { imported, skipped }. Mutates the business record; the caller
+// saves it.
+function appendCampaignLeads(business, incoming, source) {
+  const existing = Array.isArray(business.campaignLeads) ? business.campaignLeads : [];
+  const byBoard = new Set(existing.filter((l) => l && l.boardId != null).map((l) => String(l.boardId)));
+  const byPhoneMsg = new Set(existing.map((l) => (l && l.phone ? String(l.phone) : '') + '|' + (l && l.message ? String(l.message).trim() : '')));
+  let imported = 0, skipped = 0;
+  for (const raw of incoming || []) {
+    const phone = normalizeLeadPhone(raw && raw.phone);
+    const message = String((raw && raw.message) || '').trim();
+    if (!phone || !message) { skipped++; continue; }
+    const boardId = (raw && raw.boardId !== undefined && raw.boardId !== null && String(raw.boardId).trim() !== '')
+      ? String(raw.boardId)
+      : null;
+    const key = phone + '|' + message;
+    if ((boardId && byBoard.has(boardId)) || byPhoneMsg.has(key)) { skipped++; continue; }
+    const rec = {
+      id: 'cl_' + Date.now() + '_' + imported,
+      boardId,
+      name: String((raw && raw.name) || '').trim(),
+      phone,
+      message,
+      usedBy: [],
+      consumed: false,
+      source: (raw && raw.source) || source || 'board',
+      createdAt: new Date().toISOString(),
+    };
+    for (const extra of ['country', 'place', 'type', 'status', 'channel']) {
+      if (raw && raw[extra] !== undefined && raw[extra] !== null && String(raw[extra]).trim() !== '') rec[extra] = String(raw[extra]);
+    }
+    existing.push(rec);
+    if (boardId) byBoard.add(boardId);
+    byPhoneMsg.add(key);
+    imported++;
+  }
+  business.campaignLeads = existing;
+  return { imported, skipped };
+}
+
+// List campaign leads. ?sender=<digits> marks each lead with
+// availableToSender — false when the lead is consumed or this sender
+// already used it. Without a sender, availableToSender is just
+// !consumed.
+app.get('/api/business/:id/campaign-leads', (req, res) => {
+  const business = store.getBusiness(businessId(req));
+  const sender = String(req.query.sender || '').replace(/\D/g, '');
+  const leads = (business.campaignLeads || []).map((l) => ({
+    id: l.id,
+    boardId: l.boardId || null,
+    name: l.name || '',
+    phone: l.phone,
+    message: l.message,
+    usedBy: Array.isArray(l.usedBy) ? l.usedBy.slice() : [],
+    consumed: l.consumed === true,
+    availableToSender: sender
+      ? !(l.consumed === true) && !(Array.isArray(l.usedBy) && l.usedBy.includes(sender))
+      : !(l.consumed === true),
+    source: l.source || 'board',
+  }));
+  res.json({ leads, total: leads.length });
+});
+
+// Import campaign leads. { source: 'board' } pulls the live board via
+// Worker B's src/board-leads.js (fetchBoardLeads); { leads: [...] }
+// parses a board-format array/object with parseBoardLeads. Both paths
+// dedupe by boardId then phone+message and append only the new ones.
+app.post('/api/business/:id/campaign-leads/import', async (req, res) => {
+  const id = businessId(req);
+  const business = store.getBusiness(id);
+  const b = req.body || {};
+  const mod = loadBoardLeads();
+  if (!mod || typeof mod.parseBoardLeads !== 'function') {
+    return res.status(503).json({ error: 'Board leads module (src/board-leads.js) is not installed yet — the board import lands with Worker B' });
+  }
+  try {
+    if (b.source === 'board') {
+      if (typeof mod.fetchBoardLeads !== 'function') {
+        return res.status(503).json({ error: 'Board leads module (src/board-leads.js) is not installed yet — the board import lands with Worker B' });
+      }
+      const fetched = await mod.fetchBoardLeads();
+      const result = appendCampaignLeads(business, (fetched && fetched.leads) || [], 'board');
+      store.saveBusiness(business);
+      return res.json({ imported: result.imported, skipped: result.skipped, source: (fetched && fetched.source) || 'board' });
+    }
+    if (Array.isArray(b.leads) || (b.leads && typeof b.leads === 'object')) {
+      const parsed = mod.parseBoardLeads(b.leads);
+      const result = appendCampaignLeads(business, (parsed && parsed.leads) || [], 'board');
+      store.saveBusiness(business);
+      return res.json({ imported: result.imported, skipped: result.skipped + ((parsed && parsed.skipped) || 0), source: 'upload', errors: (parsed && parsed.errors) || [] });
+    }
+    return res.status(400).json({ error: 'Send { source: "board" } to import from the leads board, or { leads: [...] } with board-format leads' });
+  } catch (e) {
+    return res.status(502).json({ error: 'Board import failed: ' + String((e && e.message) || e).slice(0, 200) });
+  }
+});
+
+// Add one campaign lead by hand. Phone normalizes via
+// bulk.normalizeNumber; message is required.
+app.post('/api/business/:id/campaign-leads', (req, res) => {
+  const id = businessId(req);
+  const business = store.getBusiness(id);
+  const b = req.body || {};
+  const phone = bulk.normalizeNumber(b.phone || '');
+  if (!phone) return res.status(400).json({ error: 'A valid phone number is required, e.g. 03XXXXXXXXX or +92XXXXXXXXXX' });
+  const message = String(b.message || '').trim();
+  if (!message) return res.status(400).json({ error: 'message is required — write the message this lead will receive' });
+  business.campaignLeads = Array.isArray(business.campaignLeads) ? business.campaignLeads : [];
+  const lead = {
+    id: 'cl_' + Date.now(),
+    boardId: null,
+    name: String(b.name || '').trim(),
+    phone,
+    message,
+    usedBy: [],
+    consumed: false,
+    source: 'manual',
+    createdAt: new Date().toISOString(),
+  };
+  business.campaignLeads.push(lead);
+  store.saveBusiness(business);
+  res.status(201).json({ lead });
+});
+
+// Remove one campaign lead (permanent).
+app.post('/api/business/:id/campaign-leads/:leadId/remove', (req, res) => {
+  const id = businessId(req);
+  const business = store.getBusiness(id);
+  const before = (business.campaignLeads || []).length;
+  business.campaignLeads = (business.campaignLeads || []).filter((l) => l.id !== req.params.leadId);
+  if (business.campaignLeads.length === before) return res.status(404).json({ error: 'Campaign lead not found' });
+  store.saveBusiness(business);
+  res.json({ ok: true, removed: req.params.leadId });
+});
+
+// Replace one account's do-not-reply list. Each entry normalizes to
+// digits only and dedupes; an unknown account is a 404.
+app.post('/api/business/:id/accounts/:phone/do-not-reply', (req, res) => {
+  const id = businessId(req);
+  const business = store.getBusiness(id);
+  const phone = String(req.params.phone || '').replace(/\D/g, '');
+  const account = whatsapp.accountFor(business, phone);
+  if (!account) return res.status(404).json({ error: 'Account not found: ' + phone });
+  const numbers = Array.isArray((req.body || {}).numbers) ? req.body.numbers : [];
+  const seen = new Set();
+  const doNotReply = [];
+  // Normalize to the canonical digit form (the pool rule: a local
+  // 03XXXXXXXXX becomes 92XXXXXXXXXX, an international number passes
+  // through) — the gate compares against the digits of the incoming
+  // JID, so a locally-typed number must match the same way. Junk
+  // entries drop out; duplicates collapse.
+  for (const raw of numbers) {
+    const d = numberPool.normalizePoolPhone(raw);
+    if (d && !seen.has(d)) { seen.add(d); doNotReply.push(d); }
+  }
+  account.doNotReply = doNotReply;
+  store.saveBusiness(business);
+  res.json({ phone, doNotReply });
 });
 
 // Keep the old disconnect route name working too (it is defined above).
