@@ -238,6 +238,21 @@ async function loadCampaignLeads() {
     if (hint) hint.textContent = bulkCampaignLeads.length
       ? bulkCampaignLeads.length + ' lead' + (bulkCampaignLeads.length === 1 ? '' : 's') + ' available' + (sender ? ' for ' + sender : '') + '.'
       : 'No leads available' + (sender ? ' for ' + sender : '') + ' — import from the board or add one manually.';
+    // Last automatic/manual board sync, one line (GET /campaign-leads
+    // carries lastBoardSync). Never shown on other bulk pages — the
+    // element only exists on the leads campaign page.
+    const syncEl = document.getElementById('boardSyncLine');
+    if (syncEl) {
+      const s = d.lastBoardSync;
+      if (s && s.at) {
+        const when = new Date(s.at).toLocaleString();
+        syncEl.textContent = s.error
+          ? 'Last board sync: ' + when + ' — failed (' + s.error + '). Next try in 6 hours.'
+          : 'Last board sync: ' + when + ' — ' + (s.imported || 0) + ' new, ' + (s.skipped || 0) + ' skipped. Next sync in 6 hours.';
+      } else {
+        syncEl.textContent = 'Board sync runs automatically every 6 hours.';
+      }
+    }
   } catch (e) {
     if (el) el.innerHTML = '<p class="muted empty-note">Could not load campaign leads.</p>';
   }
@@ -872,6 +887,44 @@ function campaignStatusBadge(c) {
   return `<span class="badge ${cls}">${esc(String(c.status || '').toUpperCase())}</span>`;
 }
 
+// Retry-failed + failure surfacing (2026-12-11, Worker B): a campaign
+// that finished 0-sent must never look like a success, and a raw
+// stored error like "bad-request" must read as plain language.
+function friendlySendError(err) {
+  const raw = String(err || '').trim();
+  if (!raw) return '';
+  if (/bad-request/i.test(raw)) return 'WhatsApp refused this number';
+  if (/not linked/i.test(raw)) return 'WhatsApp not linked — link it again and retry';
+  if (/disconnected/i.test(raw)) return 'WhatsApp got disconnected — link it again and retry';
+  if (/connection closed/i.test(raw)) return 'WhatsApp connection closed — retry';
+  return raw;
+}
+
+// Counts line shared by the list card and the detail header: the
+// failure count is red and bold, so a failed campaign never reads as
+// a success at a glance.
+function campaignCountsLine(c, total) {
+  const failed = c.failedCount || 0;
+  const failedHtml = failed > 0
+    ? '<span class="failed-count">Failed: ' + failed + '</span>'
+    : 'Failed: 0';
+  return 'Sent: ' + (c.sentCount || 0) + ' · ' + failedHtml + ' · Total: ' + total;
+}
+
+// Plain outcome for a finished campaign: "0 sent, 8 failed" says
+// exactly what happened, with no success styling.
+function campaignOutcomeLine(c, total) {
+  if (c.status !== 'done') return '';
+  return '<p class="campaign-outcome">' + (c.sentCount || 0) + ' sent, ' + (c.failedCount || 0) + ' failed of ' + total + '</p>';
+}
+
+// "Retry failed" button, shown only when the campaign has failed
+// numbers and is not running (list card + detail view share it).
+function campaignRetryButton(c) {
+  if (!(c.failedCount > 0) || c.status === 'running') return '';
+  return `<button class="small" type="button" onclick="retryBulkCampaign('${esc(c.id)}')">Retry failed (${c.failedCount})</button>`;
+}
+
 function renderBulkCampaigns(list) {
   const el = document.getElementById('bulkCampaigns');
   if (!el) return;
@@ -887,7 +940,7 @@ function renderBulkCampaigns(list) {
       const open = c.type === 'draft'
         ? ` <a href="${esc(waLinkClient(n.phone, c.message))}" target="_blank" rel="noopener">Open</a> <button class="small secondary" onclick="sendBulkOne('${esc(c.id)}', '${esc(n.phone)}')">Send now</button>`
         : '';
-      const err = n.error ? ` <span class="muted">${esc(n.error)}</span>` : '';
+      const err = n.error ? ` <span class="muted">${esc(friendlySendError(n.error))}</span>` : '';
       // sentVia (2026-12-10): which linked number actually sent it.
       const via = n.sentVia ? ` <span class="muted">via ${esc(n.sentVia)}</span>` : '';
       return `<li>${esc(n.phone)} <span class="badge ${badgeCls}">${esc(st)}</span>${open}${via}${err}</li>`;
@@ -909,10 +962,12 @@ function renderBulkCampaigns(list) {
       ${c.mediaKind ? `<p class="meta">Attachment: ${esc(c.mediaKind)}${c.mediaName ? ' — ' + esc(c.mediaName) : ''}</p>` : ''}
       <p class="meta">Send from: ${esc(sendFromLabel(c))}</p>
       <button class="small secondary" type="button" onclick="openCampaignDetail('${esc(c.id)}')">View details</button>
-      <p class="meta">Sent: ${c.sentCount || 0} · Failed: ${c.failedCount || 0} · Total: ${total} · ${esc(c.createdAt || '')}</p>
+      <p class="meta">${campaignCountsLine(c, total)} · ${esc(c.createdAt || '')}</p>
+      ${campaignOutcomeLine(c, total)}
       <ul>${rows}</ul>
       ${settingsForm}
       ${c.status === 'running' ? `<button class="small danger" onclick="stopBulkCampaign('${esc(c.id)}')">Stop</button>` : c.status === 'paused' ? `<button class="small" onclick="startExistingBulkCampaign('${esc(c.id)}')">Continue</button>` : c.type === 'draft' ? `<button class="small" onclick="startExistingBulkCampaign('${esc(c.id)}')">Send all now</button>` : c.type === 'send' && c.status === 'ready' ? `<button class="small" onclick="startExistingBulkCampaign('${esc(c.id)}')">Start now</button>` : ''}
+      ${campaignRetryButton(c)}
     </div>`;
   }).join('');
 }
@@ -957,7 +1012,7 @@ function renderCampaignDetail(c) {
     const open = c.type === 'draft'
       ? ` <a href="${esc(waLinkClient(n.phone, exactMsg))}" target="_blank" rel="noopener">Open</a> <button class="small secondary" onclick="sendBulkOne('${esc(c.id)}', '${esc(n.phone)}')">Send now</button>`
       : '';
-    const err = n.error ? ` <span class="muted">${esc(n.error)}</span>` : '';
+    const err = n.error ? ` <span class="muted">${esc(friendlySendError(n.error))}</span>` : '';
     const via = n.sentVia ? ` <span class="muted">via ${esc(n.sentVia)}</span>` : '';
     const at = n.sentAt ? ` <span class="muted">${esc(n.sentAt)}</span>` : '';
     return `<div class="lead"><p><b>${esc(who)}</b>${n.clientName && n.phone ? ' — ' + esc(n.phone) : ''} <span class="badge ${badgeCls}">${esc(st)}</span>${open}${via}${at}${err}</p>`
@@ -967,14 +1022,16 @@ function renderCampaignDetail(c) {
     + `<p>${campaignStatusBadge(c)} <span class="badge new">${esc(campaignKindLabel(c))}</span></p>`
     + `<p class="meta">Send from: ${esc(sendFromLabel(c))}</p>`
     + `<p class="meta">Timer: ${esc(campaignTimerLabel(c))}</p>`
-    + `<p class="meta">Sent: ${c.sentCount || 0} · Failed: ${c.failedCount || 0} · Total: ${total} · ${esc(c.createdAt || '')}</p>`
+    + `<p class="meta">${campaignCountsLine(c, total)} · ${esc(c.createdAt || '')}</p>`
+    + campaignOutcomeLine(c, total)
     + (c.message && c.kind !== 'leads' ? `<p class="msg-preview">${esc(c.message)}</p>` : '')
     + `</div>`
     + (rows || '<p class="muted empty-note">No recipients on this campaign.</p>')
     + (c.status === 'running' ? `<button class="small danger" onclick="stopBulkCampaign('${esc(c.id)}')">Stop</button>`
       : c.status === 'paused' ? `<button class="small" onclick="startExistingBulkCampaign('${esc(c.id)}')">Continue</button>`
       : c.type === 'draft' ? `<button class="small" onclick="startExistingBulkCampaign('${esc(c.id)}')">Send all now</button> <button class="small secondary" onclick="startMakeDrafts('${esc(c.id)}')">Make drafts</button>`
-      : c.type === 'send' && c.status === 'ready' ? `<button class="small" onclick="startExistingBulkCampaign('${esc(c.id)}')">Start now</button>` : '');
+      : c.type === 'send' && c.status === 'ready' ? `<button class="small" onclick="startExistingBulkCampaign('${esc(c.id)}')">Start now</button>` : '')
+    + campaignRetryButton(c);
 }
 
 async function loadBulkCampaigns() {
@@ -1023,6 +1080,23 @@ async function startExistingBulkCampaign(campaignId) {
     await loadBulkCampaigns();
   } catch (e) {
     toast('Could not start: ' + e.message);
+  }
+}
+
+async function retryBulkCampaign(campaignId) {
+  // Retry-failed (2026-12-11, Worker B): only the failed numbers go
+  // out again — sent numbers are never re-sent. Refreshes whichever
+  // view is showing: the detail re-opens on the running campaign and
+  // the list reloads behind it (and keeps polling while it runs).
+  try {
+    const d = await apiJson(api('/campaigns/' + encodeURIComponent(campaignId) + '/retry-failed'), { method: 'POST' });
+    toast('Retrying ' + (d.retried || 0) + ' failed number' + (d.retried === 1 ? '' : 's') + '.');
+    const detailView = document.getElementById('campaignDetailView');
+    if (detailView && detailView.style.display !== 'none') await openCampaignDetail(campaignId);
+    await loadBulkCampaigns();
+  } catch (e) {
+    toast('Could not retry: ' + e.message);
+    await loadBulkCampaigns();
   }
 }
 
