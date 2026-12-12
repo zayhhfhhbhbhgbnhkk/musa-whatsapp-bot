@@ -91,7 +91,9 @@ function senderCandidates(accounts, sendFrom) {
   const phones = list.filter((a) => a && a.phone).map((a) => digitsOf(a.phone)).filter(Boolean);
   const sf = sendFrom === undefined || sendFrom === null ? 'primary' : String(sendFrom).trim();
   if (sf === 'primary') return phones.length ? [phones[0]] : [];
-  if (sf === 'all') {
+  if (sf === 'all' || sf === 'auto') {
+    // 'all' is the legacy round-robin value; 'auto' (2026-12-12)
+    // rotates the same way for new campaigns. Same candidates.
     return [...new Set(list.filter((a) => a && a.linked === true && a.phone).map((a) => digitsOf(a.phone)).filter(Boolean))];
   }
   const d = digitsOf(sf);
@@ -286,4 +288,15 @@ async function sendBulkMessage(sock, jid, media, buffer, messageText, opts) {
   }
 }
 
-module.exports = { parseNumbers, normalizeNumber, waLink, MAX_NUMBERS, sendBulkMessage, parseGap, senderCandidates, GAP_MIN_SECONDS, GAP_MAX_SECONDS, isBadRequestError, alternateJidFor, plainBulkFailureReason, resolveLidViaOnWhatsApp, LID_REFUSED_PLAIN_REASON };
+// Bulk safety (2026-12-12, Worker A): jitter the resolved gap so
+// sends never land on a perfectly regular beat — ±20% around the
+// base, rounded, never below 5 seconds. The floor is the same 5s
+// minimum as the gap itself; a raw base below 5 (tests / a stored
+// value) still paces at 5s.
+function jitterGapSeconds(baseSeconds) {
+  const base = Number(baseSeconds);
+  if (!Number.isFinite(base) || base <= 0) return 5;
+  return Math.max(5, Math.round(base * (0.8 + Math.random() * 0.4)));
+}
+
+module.exports = { parseNumbers, normalizeNumber, waLink, MAX_NUMBERS, sendBulkMessage, parseGap, senderCandidates, jitterGapSeconds, GAP_MIN_SECONDS, GAP_MAX_SECONDS, isBadRequestError, alternateJidFor, plainBulkFailureReason, resolveLidViaOnWhatsApp, LID_REFUSED_PLAIN_REASON };

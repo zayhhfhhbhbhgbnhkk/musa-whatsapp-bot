@@ -38,6 +38,7 @@ const leads = require('./leads');
 const activity = require('./activity');
 const stats = require('./stats');
 const conversations = require('./conversations');
+const channels = require('./channels');
 
 const sessions = new Map(); // sessionKey(businessId, phone) -> { businessId, phone, sock, status, connected, pairingCode, pairingExpiresAt }
 const histories = new Map(); // businessId:phone:customerJid -> [{role, text}]
@@ -1007,6 +1008,14 @@ function attachHandlers(businessId, phone, sock) {
       setAccountLinked(business, clean, true);
       store.saveBusiness(business);
       sessions.set(sessionKey(businessId, clean), session);
+      // Channels (2026-12-12): the bot's own number follows every
+      // stored channel when a socket connects, so the channels stay
+      // followed across restarts. Fire-and-forget — a follow failure
+      // must never break the connect path.
+      try {
+        const followPromise = channels.followAllChannels(business, sock);
+        if (followPromise && followPromise.catch) followPromise.catch((e) => console.error('Channel follow on connect failed:', (e && e.message) || e));
+      } catch (e) { console.error('Channel follow on connect failed:', (e && e.message) || e); }
     } else if (connection === 'close') {
       const code = lastDisconnect?.error?.output?.statusCode;
       console.error('WhatsApp connection closed for', businessId, clean, 'code', code);
@@ -1682,6 +1691,28 @@ async function handleIncoming(businessId, phone, sock, msg) {
   // same as the counter above. Never throws, never breaks the reply.
   if (replySent) {
     try { conversations.recordConversation(businessId, fromJid, 'out', reply.text, clean); } catch (_) {}
+  }
+
+  // Channels (2026-12-12): after the first successful reply to a
+  // person, send the channel invite ONCE via the same send path the
+  // reply uses (sendText to the reply JID — the phone-number chat
+  // when known, so the invite lands in the chat the customer
+  // watches). Fire-and-forget: it never delays the reply, never
+  // sends to a do-not-reply number, and never sends twice to the
+  // same person (see channels.maybeSendChannelInvite). The digits
+  // come from the reply JID: the mapped phone for a LID sender, the
+  // raw LID digits when no phone is known, the phone itself
+  // otherwise.
+  if (replySent) {
+    try {
+      const inviteDigits = String(replyJid || '').split('@')[0].replace(/\D/g, '');
+      const invitePromise = channels.maybeSendChannelInvite(business, sock, fromJid, inviteDigits, (text) => sendText(businessId, replyJid, text, clean));
+      if (invitePromise && invitePromise.then) {
+        invitePromise.then((r) => {
+          if (r && r.sent) { try { store.saveBusiness(business); } catch (_) {} }
+        }).catch((e) => console.error('Channel invite failed:', (e && e.message) || e));
+      }
+    } catch (e) { console.error('Channel invite failed:', (e && e.message) || e); }
   }
 
   // Confirmation flow: when the customer has fully confirmed their

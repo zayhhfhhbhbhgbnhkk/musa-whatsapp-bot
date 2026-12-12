@@ -82,12 +82,38 @@ function defaultBusiness(id) {
     // this business. null = the 8–15s random pacing. Per-campaign gap
     // control was removed — campaigns no longer carry their own gap.
     bulkGapSeconds: null,
+    // Bulk safety (2026-12-12, Worker A): pacing guards so each
+    // linked number lasts longer and a wobble never kills a run.
+    // bulkDailyCap is the max sends per sender per day (0 = no cap);
+    // after every bulkRestAfter sends the runner rests
+    // bulkRestSeconds (0 = no rest). bulkDailyCounts records the
+    // sends actually made, { 'YYYY-MM-DD': { senderDigits: count } }.
+    // These slow the send rate only — they never change who may be
+    // contacted. (A WhatsApp-side logout is a server revocation, not
+    // caused by a few sends; the cap/rest only lower the load.)
+    bulkDailyCap: 50,
+    bulkRestAfter: 10,
+    bulkRestSeconds: 90,
+    bulkDailyCounts: {},
     // Global do-not-reply (2026-12-11, Zaib — supersedes the
     // per-account lists): ONE shared list for the whole business.
     // Once a number is on it, NO linked account replies to it,
     // whichever number the message arrives on. Digit strings in
     // canonical form (see number-pool.normalizePoolPhone). Unlimited.
     doNotReply: [],
+    // WhatsApp channels (2026-12-12, Worker C): channels the bot's
+    // own number follows, and whose links new customers get once
+    // after their first reply. channels[] items:
+    // { id, name, link, jid, addedAt } — jid is the channel JID
+    // resolved from the link (null until a live socket resolves it).
+    channels: [],
+    // Text sent with the channel links (see
+    // channels.buildChannelInviteMessage). Max 500 chars, set on the
+    // Settings page.
+    channelInviteMessage: 'Follow our channels for the latest updates:',
+    // channelSentTo (2026-12-12): person digits -> true once the
+    // channel invite was sent to them, so it is never sent twice.
+    channelSentTo: {},
     createdAt: new Date().toISOString(),
   };
 }
@@ -121,6 +147,13 @@ function getBusiness(id) {
   const b = all[id];
   let migrated = false;
   if (!Array.isArray(b.doNotReply)) { b.doNotReply = []; migrated = true; }
+  // Bulk safety (2026-12-12): businesses created before these fields
+  // existed get the defaults — a missing field must never break the
+  // runner or the bulk-stats route.
+  if (typeof b.bulkDailyCap !== 'number') { b.bulkDailyCap = 50; migrated = true; }
+  if (typeof b.bulkRestAfter !== 'number') { b.bulkRestAfter = 10; migrated = true; }
+  if (typeof b.bulkRestSeconds !== 'number') { b.bulkRestSeconds = 90; migrated = true; }
+  if (!b.bulkDailyCounts || typeof b.bulkDailyCounts !== 'object') { b.bulkDailyCounts = {}; migrated = true; }
   const seen = new Set(b.doNotReply.map((v) => String(v || '').replace(/\D/g, '')).filter(Boolean));
   if (Array.isArray(b.accounts)) {
     for (const a of b.accounts) {
