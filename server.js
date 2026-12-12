@@ -36,6 +36,7 @@ const ai = require('./src/ai');
 const linkSetup = require('./src/linkSetup');
 const bulk = require('./src/bulk');
 const clients = require('./src/clients');
+const channels = require('./src/channels');
 
 // Board-leads import (Campaigns v2, 2026-12-11): src/board-leads.js
 // is Worker B's module — parseBoardLeads(data) and fetchBoardLeads().
@@ -587,11 +588,17 @@ app.post('/api/admin/business/:id/accounts/:phone/remove', (req, res, next) => {
 app.post('/api/business/:id/settings', (req, res) => {
   const id = businessId(req);
   const business = store.getBusiness(id);
-  const { name, prompt, leadEmail, leadWhatsapp, replyDelaySeconds, bulkGapSeconds } = req.body || {};
+  const { name, prompt, leadEmail, leadWhatsapp, replyDelaySeconds, bulkGapSeconds, channelInviteMessage, bulkDailyCap, bulkRestAfter, bulkRestSeconds } = req.body || {};
   if (name !== undefined) business.name = String(name);
   if (prompt !== undefined) business.prompt = String(prompt);
   if (leadEmail !== undefined) business.leadEmail = String(leadEmail).trim();
   if (leadWhatsapp !== undefined) business.leadWhatsapp = String(leadWhatsapp).replace(/\s/g, '');
+  // Channel invite message (2026-12-12): the text sent with the
+  // channel links to a new customer after their first reply.
+  // String only, max 500 chars; anything else is ignored.
+  if (channelInviteMessage !== undefined && typeof channelInviteMessage === 'string') {
+    business.channelInviteMessage = channelInviteMessage.slice(0, 500);
+  }
   // Global bulk gap (2026-12-11): seconds between bulk sends for this
   // business, 5–3600. Empty / null clears it back to the 8–15s random
   // pacing (bulkGapSeconds null). Anything else is ignored.
@@ -608,6 +615,35 @@ app.post('/api/business/:id/settings', (req, res) => {
   // ignored; out-of-range numbers are clamped, never an error.
   if (replyDelaySeconds !== undefined && typeof replyDelaySeconds === 'number') {
     business.replyDelaySeconds = whatsapp.normalizeReplyDelay(replyDelaySeconds);
+  }
+  // Bulk safety (2026-12-12, Worker A): same clamp style as
+  // bulkGapSeconds — out-of-range numbers are clamped, never an
+  // error; non-numbers are ignored. Daily cap 0–500 (0 = no cap),
+  // rest after 0–100 sends (0 = no rest), rest 30–600 seconds.
+  // Empty / null resets to the no-cap / no-rest / 90s defaults.
+  if (bulkDailyCap !== undefined) {
+    if (bulkDailyCap === null || String(bulkDailyCap).trim() === '') {
+      business.bulkDailyCap = 0;
+    } else {
+      const n = Number(bulkDailyCap);
+      if (Number.isFinite(n)) business.bulkDailyCap = Math.min(500, Math.max(0, Math.round(n)));
+    }
+  }
+  if (bulkRestAfter !== undefined) {
+    if (bulkRestAfter === null || String(bulkRestAfter).trim() === '') {
+      business.bulkRestAfter = 0;
+    } else {
+      const n = Number(bulkRestAfter);
+      if (Number.isFinite(n)) business.bulkRestAfter = Math.min(100, Math.max(0, Math.round(n)));
+    }
+  }
+  if (bulkRestSeconds !== undefined) {
+    if (bulkRestSeconds === null || String(bulkRestSeconds).trim() === '') {
+      business.bulkRestSeconds = 90;
+    } else {
+      const n = Number(bulkRestSeconds);
+      if (Number.isFinite(n)) business.bulkRestSeconds = Math.min(600, Math.max(30, Math.round(n)));
+    }
   }
   store.saveBusiness(business);
   res.json({ business: activity.publicBusiness(business) });
@@ -1023,10 +1059,12 @@ const campaignRuns = new Map();
 
 // Resolve a campaign's sendFrom to the single sender digits it will
 // actually use. 'primary' -> the first account's digits; a digits
-// sendFrom passes through; 'all' (legacy only) stays 'all'.
+// sendFrom passes through; 'all' (legacy only) stays 'all'; 'auto'
+// (2026-12-12) stays 'auto' — it rotates across live senders.
 function resolveCampaignSenderDigits(business, sendFrom) {
   const sf = sendFrom === undefined || sendFrom === null ? 'primary' : String(sendFrom).trim();
   if (sf === 'all') return 'all';
+  if (sf === 'auto') return 'auto';
   if (sf === 'primary') {
     const accounts = whatsapp.ensureAccounts(business);
     return accounts.length ? String(accounts[0].phone).replace(/\D/g, '') : '';
@@ -1038,7 +1076,8 @@ function resolveCampaignSenderDigits(business, sendFrom) {
 // settings endpoint. Campaigns v2 (2026-12-11): a campaign runs on
 // ONE number only — sendFrom is 'primary' (the first account) or one
 // of the business's STORED-LINKED account phones; 'all' is REJECTED
-// for new campaigns. `opts.allowUnlinked` (drafts only): a draft
+// for new campaigns. 'auto' (2026-12-12) rotates round-robin across
+// the linked numbers. `opts.allowUnlinked` (drafts only): a draft
 // sends nothing, so it may be SAVED before any number is linked —
 // the sender is validated again at Start. Returns
 // { sendFrom, gapSeconds, gapUnit } or { error }.
@@ -1051,7 +1090,15 @@ function parseCampaignSettings(business, body, current, opts) {
       return { error: 'Campaigns run on one number — pick a sender (the primary number or one of your linked numbers)' };
     }
     const accounts = whatsapp.ensureAccounts(business);
-    if (sf === 'primary') {
+    if (sf === 'auto') {
+      // Auto (2026-12-12, Worker A): rotate round-robin across the
+      // linked numbers, same candidates as legacy 'all'. Needs at
+      // least one linked number, like 'primary'.
+      if (!accounts.some((a) => a && a.linked === true) && !(opts && opts.allowUnlinked)) {
+        return { error: 'No linked WhatsApp number to send from — link a number on the Connect page first' };
+      }
+      sendFrom = 'auto';
+    } else if (sf === 'primary') {
       const primary = accounts.length ? accounts[0] : null;
       if ((!primary || primary.linked !== true) && !(opts && opts.allowUnlinked)) {
         return { error: 'No linked WhatsApp number to send from — link the primary number on the Connect page first' };
@@ -1108,6 +1155,10 @@ function markLeadSent(business, leadId, senderDigits) {
 // ONLY from its sender — no fallback to another number; when that
 // sender is not live the campaign pauses exactly as before. Legacy
 // 'all' campaigns keep the old round-robin across live senders.
+// Bulk safety (2026-12-12): 'auto' campaigns rotate round-robin
+// across live senders the same way; every send is jittered, capped
+// per sender per day, and rested after N sends — and a dead socket
+// mid-run pauses with the number left pending, never failed.
 // Gap per send: the campaign's own gapSeconds, else the business's
 // global bulkGapSeconds, else 8–15s random. Each recipient gets its
 // own message when it has one (leads campaigns), else the shared
@@ -1148,7 +1199,32 @@ async function runCampaign(businessId, campaignId, runKey) {
       }
     }
     let first = true;
-    let roundRobin = 0; // per-run index for legacy sendFrom 'all'
+    let roundRobin = 0; // per-run index for legacy sendFrom 'all' + 'auto'
+    let sendsThisRun = 0; // successful sends this run (rest counter)
+    // Bulk safety (2026-12-12, Worker A): per-sender daily cap, a
+    // rest after N sends, jittered gaps, and a dead socket mid-run
+    // pauses the campaign with the number left pending — a wobble
+    // never fails a number. Honest context: the 12 Dec 02:46 PKT
+    // logout was a WhatsApp-side 401 revocation ~2.5 days after
+    // linking, not caused by a few sends; these guards only lower
+    // the load so each number lasts longer. Raw business values are
+    // used as-is here (no clamping — the Settings route clamps what
+    // the owner types; tests set small values directly on the
+    // business record). Missing fields fall back to the defaults.
+    const todayKey = () => new Date().toISOString().slice(0, 10);
+    const dailyCapOf = (b) => (typeof b.bulkDailyCap === 'number' ? b.bulkDailyCap : 50);
+    const restAfterOf = (b) => (typeof b.bulkRestAfter === 'number' ? b.bulkRestAfter : 10);
+    const restSecondsOf = (b) => (typeof b.bulkRestSeconds === 'number' ? b.bulkRestSeconds : 90);
+    const sentTodayOf = (b, sender) => {
+      const counts = (b.bulkDailyCounts && b.bulkDailyCounts[todayKey()]) || {};
+      return counts[sender] || 0;
+    };
+    const incSentToday = (b, sender) => {
+      const day = todayKey();
+      b.bulkDailyCounts = (b.bulkDailyCounts && typeof b.bulkDailyCounts === 'object') ? b.bulkDailyCounts : {};
+      b.bulkDailyCounts[day] = b.bulkDailyCounts[day] || {};
+      b.bulkDailyCounts[day][sender] = (b.bulkDailyCounts[day][sender] || 0) + 1;
+    };
     for (;;) {
       let business = store.getBusiness(businessId);
       let campaign = getCampaign(business, campaignId);
@@ -1161,11 +1237,14 @@ async function runCampaign(businessId, campaignId, runKey) {
       // waitPaced sleeps in 1s slices, so Stop still takes effect
       // within ~1s even on a 60-minute gap.
       if (!first) {
-        const gap = (typeof campaign.gapSeconds === 'number' && campaign.gapSeconds > 0)
+        const baseGap = (typeof campaign.gapSeconds === 'number' && campaign.gapSeconds > 0)
           ? campaign.gapSeconds
           : (typeof business.bulkGapSeconds === 'number' && business.bulkGapSeconds > 0)
             ? business.bulkGapSeconds
             : (8 + Math.floor(Math.random() * 8));
+        // Jitter (bulk safety): ±20% around the resolved gap, min
+        // 5s, so sends never land on a perfectly regular beat.
+        const gap = bulk.jitterGapSeconds(baseGap);
         if (!(await waitPaced(gap))) return;
         // Re-read after the wait: a Stop may have landed mid-wait, and
         // the send below must not go out after a stop.
@@ -1194,9 +1273,20 @@ async function runCampaign(businessId, campaignId, runKey) {
         store.saveBusiness(business);
         return;
       }
-      const via = campaign.sendFrom === 'all'
+      const via = (campaign.sendFrom === 'all' || campaign.sendFrom === 'auto')
         ? liveSenders[roundRobin++ % liveSenders.length]
         : liveSenders[0];
+      // Daily cap (bulk safety): when this sender already sent the
+      // day's cap, the campaign pauses with the number left PENDING
+      // (never failed) and resumes tomorrow — Continue picks it up.
+      if (dailyCapOf(business) > 0 && sentTodayOf(business, via) >= dailyCapOf(business)) {
+        campaign.status = 'paused';
+        campaign.pauseReason = 'Daily cap reached for ' + via + ' — resumes tomorrow';
+        campaign.sentCount = campaign.numbers.filter((x) => x.status === 'sent').length;
+        campaign.failedCount = campaign.numbers.filter((x) => x.status === 'failed').length;
+        store.saveBusiness(business);
+        return;
+      }
       // Per-recipient message (Campaigns v2): a leads number carries
       // its own message; everyone else gets the shared campaign text.
       const text = (n.message && String(n.message).trim()) ? n.message : campaign.message;
@@ -1229,6 +1319,10 @@ async function runCampaign(businessId, campaignId, runKey) {
         n.sentJid = (sent && sent.jid) ? sent.jid : pnJid;
         n.viaLid = !!(sent && sent.viaLid);
         n.sentAt = new Date().toISOString();
+        // Bulk safety: count this send toward the sender's daily
+        // cap and the run's rest counter.
+        incSentToday(business, via);
+        sendsThisRun++;
         // Lifetime counter for the admin dashboard (saved on disk).
         stats.inc('campaignMessages');
         // Client record (Campaigns v2): one per campaign+phone, in
@@ -1246,6 +1340,23 @@ async function runCampaign(businessId, campaignId, runKey) {
         // campaign record showed the failures). The UI string stays
         // plain-language; the raw error lives here only.
         console.error('Bulk campaign send failed:', campaign.id, n.phone, 'via', via, 'sentJid', n.sentJid || null, 'viaLid', !!n.viaLid, '-', (e && e.message) || e);
+        // Dead socket mid-send (bulk safety): a connection-dead
+        // error (whatsapp.isConnectionDeadError) or a message
+        // naming a dead link / 401 / 428 means the SENDER died, not
+        // the recipient — the number stays PENDING (never failed)
+        // and the campaign pauses, so Continue resumes it once the
+        // number links again. Any other error keeps the old
+        // behaviour below (failed + plain reason).
+        const deadMsg = /not linked|disconnected|401|428/i.test(String((e && e.message) || ''));
+        const deadSocket = (typeof whatsapp.isConnectionDeadError === 'function' && whatsapp.isConnectionDeadError(e)) || deadMsg;
+        if (deadSocket) {
+          campaign.status = 'paused';
+          campaign.pauseReason = 'Sender disconnected mid-run — Continue resumes it';
+          campaign.sentCount = campaign.numbers.filter((x) => x.status === 'sent').length;
+          campaign.failedCount = campaign.numbers.filter((x) => x.status === 'failed').length;
+          store.saveBusiness(business);
+          return;
+        }
         n.status = 'failed';
         // Plain-language reason for a bad-request (see
         // bulk.plainBulkFailureReason): the raw Baileys error is
@@ -1256,6 +1367,15 @@ async function runCampaign(businessId, campaignId, runKey) {
       campaign.sentCount = campaign.numbers.filter((x) => x.status === 'sent').length;
       campaign.failedCount = campaign.numbers.filter((x) => x.status === 'failed').length;
       store.saveBusiness(business);
+      // Rest (bulk safety): after every bulkRestAfter sends, rest
+      // bulkRestSeconds before the next send. waitPaced sleeps in
+      // 1s slices, so Stop still takes effect within ~1s. Skipped
+      // when nothing is left pending.
+      const restAfter = restAfterOf(business);
+      if (restAfter > 0 && sendsThisRun > 0 && sendsThisRun % restAfter === 0
+        && campaign.numbers.some((x) => x.status === 'pending')) {
+        if (!(await waitPaced(restSecondsOf(business)))) return;
+      }
     }
     // Loop ended: every number is done. Mark 'done' ONLY when the
     // campaign is still running — a paused campaign keeps status
@@ -1335,7 +1455,16 @@ app.post('/api/business/:id/campaigns', (req, res) => {
     if (missing.length) {
       return res.status(400).json({ error: 'Campaign lead not found: ' + missing.join(', ') });
     }
-    const blocked = leadIds.map((leadId) => byId.get(leadId)).filter((l) => senderDigits && (l.usedBy || []).includes(senderDigits));
+    // 'auto' rotates across senders: a lead is blocked only when
+    // EVERY linked sender already used it (same rule as Start).
+    const autoSenders = senderDigits === 'auto'
+      ? whatsapp.ensureAccounts(business).filter((a) => a && a.linked === true && a.phone).map((a) => String(a.phone).replace(/\D/g, ''))
+      : null;
+    const blocked = leadIds.map((leadId) => byId.get(leadId)).filter((l) => {
+      if (!l) return false;
+      if (autoSenders) return autoSenders.length > 0 && autoSenders.every((d) => (l.usedBy || []).includes(d));
+      return senderDigits && (l.usedBy || []).includes(senderDigits);
+    });
     if (blocked.length) {
       return res.status(400).json({ error: 'Already sent from this number: ' + blocked.map((l) => (l.name ? l.name + ' (' + l.phone + ')' : l.phone)).join(', ') + ' — pick a different sender or remove them from this campaign' });
     }
@@ -1435,10 +1564,19 @@ function startCampaignRun(id, business, campaign) {
   // this sender already used any of them.
   if (campaign.kind === 'leads') {
     const byId = new Map((business.campaignLeads || []).map((l) => [l.id, l]));
+    // 'auto' rotates across senders, so a lead is blocked only when
+    // EVERY linked sender already used it — any sender that has not
+    // used it can still send it. A single sender is blocked as soon
+    // as that sender used it (one-use-per-sender).
+    const autoSenders = senderDigits === 'auto'
+      ? whatsapp.ensureAccounts(business).filter((a) => a && a.linked === true && a.phone).map((a) => String(a.phone).replace(/\D/g, ''))
+      : null;
     const blocked = campaign.numbers.filter((n) => {
       if ((n.status !== 'pending' && n.status !== 'draft') || !n.leadId) return false;
       const l = byId.get(n.leadId);
-      return !!l && (l.usedBy || []).includes(senderDigits);
+      if (!l) return false;
+      if (autoSenders) return autoSenders.length > 0 && autoSenders.every((d) => (l.usedBy || []).includes(d));
+      return (l.usedBy || []).includes(senderDigits);
     });
     if (blocked.length) {
       return { status: 400, body: { error: 'Already sent from this number: ' + blocked.map((n) => { const l = byId.get(n.leadId); return (l && l.name ? l.name + ' (' + l.phone + ')' : n.phone); }).join(', ') + ' — pick a different sender or remove them from this campaign' } };
@@ -1568,6 +1706,23 @@ app.post('/api/business/:id/campaigns/:campaignId/stop', (req, res) => {
   res.json({ status: 'paused', campaign });
 });
 
+// Bulk safety stats (2026-12-12, Worker A): today's sending load
+// per linked number — sentToday from bulkDailyCounts[YYYY-MM-DD],
+// cap from bulkDailyCap (0 = no cap) — plus the last logout record
+// (null when no logout was ever recorded). Read-only; the Bulk page
+// renders it as "Sending load today".
+app.get('/api/business/:id/bulk-stats', (req, res) => {
+  const business = store.getBusiness(businessId(req));
+  const today = new Date().toISOString().slice(0, 10);
+  const cap = typeof business.bulkDailyCap === 'number' ? business.bulkDailyCap : 50;
+  const counts = (business.bulkDailyCounts && business.bulkDailyCounts[today]) || {};
+  const senders = whatsapp.ensureAccounts(business).map((a) => {
+    const phone = String((a && a.phone) || '').replace(/\D/g, '');
+    return { phone, linked: !!(a && a.linked === true), sentToday: counts[phone] || 0, cap };
+  });
+  res.json({ senders, businessLastLogout: business.lastLogout || null });
+});
+
 // List campaigns, newest first (numbers included — no cap on count).
 app.get('/api/business/:id/campaigns', (req, res) => {
   const business = store.getBusiness(businessId(req));
@@ -1684,6 +1839,37 @@ function normalizeLeadPhone(raw) {
   const d = String(raw || '').replace(/\D/g, '');
   if (d.length >= 10 && d.length <= 15) return '+' + d;
   return null;
+}
+
+// Parse admin-uploaded leads text (Campaigns v2, 2026-12-12): one lead
+// per line, in any of three shapes — "phone | message", CSV
+// "phone,message" (split on the FIRST comma, so the message may hold
+// commas), or a bare phone (uses defaultMessage, or '' when none).
+// Blank lines are not leads and are ignored. Returns
+// { leads: [{ phone, message }] } — phones pass through raw and are
+// normalized + validated by appendCampaignLeads, so an unusable phone
+// or an empty message counts as skipped there, never imported.
+function parseAdminLeadsText(text, defaultMessage) {
+  const fallback = String(defaultMessage || '').trim();
+  const leads = [];
+  for (const rawLine of String(text || '').split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    let phone = line;
+    let message = '';
+    const pipe = line.indexOf('|');
+    const comma = line.indexOf(',');
+    if (pipe !== -1) {
+      phone = line.slice(0, pipe).trim();
+      message = line.slice(pipe + 1).trim();
+    } else if (comma !== -1) {
+      phone = line.slice(0, comma).trim();
+      message = line.slice(comma + 1).trim();
+    }
+    if (!message) message = fallback;
+    leads.push({ phone, message });
+  }
+  return { leads };
 }
 
 // Append parsed board leads to business.campaignLeads, deduping by
@@ -1855,6 +2041,45 @@ app.post('/api/business/:id/campaign-leads', (req, res) => {
   res.status(201).json({ lead });
 });
 
+// Admin leads upload (2026-12-12, Zaib): the Admin panel uploads leads
+// the same way Muse does — a TXT/CSV file (multipart field 'file') OR
+// a pasted blob (JSON { text, message }) — into the SAME campaign-leads
+// store the Leads Campaign reads. Each line is "phone | message", CSV
+// "phone,message", or a bare phone (uses the 'message' default).
+// Token-gated like every other admin endpoint: a missing/wrong ?t=
+// gets a plain 404, never a hint. Dedupe (boardId, then phone+message)
+// and consumed-never-comes-back both live in appendCampaignLeads —
+// this route only parses and appends. Files are held in memory, never
+// written to disk; same multer style as the media upload.
+const uploadAdminLeadsFile = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 2 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    const name = String(file.originalname || '').toLowerCase();
+    const ok = /\.txt$/.test(name) || /\.csv$/.test(name)
+      || /^(text\/plain|text\/csv|application\/csv)$/.test(file.mimetype || '');
+    cb(ok ? null : new Error('Only .txt or .csv files are allowed'), ok);
+  },
+});
+
+app.post('/api/business/:id/campaign-leads/admin', (req, res, next) => {
+  if (!adminTokenOk(req)) return res.status(404).json({ error: 'Not found' });
+  uploadAdminLeadsFile.single('file')(req, res, (err) => {
+    if (err) return res.status(400).json({ error: err.message || 'Upload failed' });
+    next();
+  });
+}, (req, res) => {
+  const id = businessId(req);
+  const business = store.getBusiness(id);
+  const b = req.body || {};
+  const text = req.file ? req.file.buffer.toString('utf8') : String(b.text || '');
+  if (!text.trim()) return res.status(400).json({ error: 'Upload a .txt/.csv file or paste leads — one per line: phone | message, phone,message, or just the phone' });
+  const parsed = parseAdminLeadsText(text, b.message || '');
+  const result = appendCampaignLeads(business, parsed.leads, 'admin');
+  store.saveBusiness(business);
+  res.json({ imported: result.imported, skipped: result.skipped, total: result.imported + result.skipped });
+});
+
 // Remove one campaign lead (permanent).
 app.post('/api/business/:id/campaign-leads/:leadId/remove', (req, res) => {
   const id = businessId(req);
@@ -1889,6 +2114,90 @@ app.post('/api/business/:id/do-not-reply', (req, res) => {
   business.doNotReply = doNotReply;
   store.saveBusiness(business);
   res.json({ doNotReply });
+});
+
+// --- WhatsApp channels (2026-12-12, Worker C) ---------------------
+// Channels the bot's own number follows, and whose links new
+// customers get once after their first reply. Unlimited adds.
+// A channel is { id, name, link, jid, addedAt } — jid is resolved
+// from the link via a live socket when one exists, and resolved
+// later (on connect / on next add) when no socket is live.
+
+// Live sockets of one business, in accounts[] order — the sockets a
+// channel follow/unfollow runs against.
+function liveChannelSockets(business) {
+  const socks = [];
+  for (const a of whatsapp.ensureAccounts(business)) {
+    if (!a || !a.phone) continue;
+    if (!whatsapp.isLiveLinked(business.id, a.phone)) continue;
+    const session = whatsapp.getSession(business.id, a.phone);
+    if (session && session.sock) socks.push(session.sock);
+  }
+  return socks;
+}
+
+app.get('/api/business/:id/channels', (req, res) => {
+  const business = store.getBusiness(businessId(req));
+  res.json({ channels: Array.isArray(business.channels) ? business.channels : [] });
+});
+
+app.post('/api/business/:id/channels', async (req, res) => {
+  const id = businessId(req);
+  const business = store.getBusiness(id);
+  const b = req.body || {};
+  const name = String(b.name || '').trim();
+  const link = String(b.link || '').trim();
+  if (!name) return res.status(400).json({ error: 'name is required' });
+  const code = channels.parseChannelLink(link);
+  if (!code) return res.status(400).json({ error: 'link must be a WhatsApp channel link, e.g. https://whatsapp.com/channel/AbCdEfGh123' });
+  business.channels = Array.isArray(business.channels) ? business.channels : [];
+  // Same invite code twice is the same channel — return the stored
+  // one instead of duplicating it (the invite would list it twice).
+  const existing = business.channels.find((c) => c && channels.parseChannelLink(c.link || '') === code);
+  if (existing) return res.json({ channel: existing });
+  // Resolve the channel JID via a live socket when one exists; with
+  // no socket live the channel is stored with jid null and resolved
+  // later (on the next connect / next add).
+  let jid = null;
+  const socks = liveChannelSockets(business);
+  for (const sock of socks) {
+    jid = await channels.resolveChannelJid(sock, link);
+    if (jid) break;
+  }
+  const channel = {
+    id: 'ch_' + Date.now(),
+    name,
+    link,
+    jid,
+    addedAt: new Date().toISOString(),
+  };
+  business.channels.push(channel);
+  store.saveBusiness(business);
+  // Follow immediately on every live socket of the business.
+  // Best-effort: a follow failure never fails the add.
+  for (const sock of socks) {
+    try { await channels.followAllChannels(business, sock); } catch (_) {}
+  }
+  res.status(201).json({ channel });
+});
+
+app.delete('/api/business/:id/channels/:channelId', async (req, res) => {
+  const id = businessId(req);
+  const business = store.getBusiness(id);
+  const channel = (business.channels || []).find((c) => c && c.id === req.params.channelId);
+  if (!channel) return res.status(404).json({ error: 'Channel not found' });
+  business.channels = (business.channels || []).filter((c) => c.id !== req.params.channelId);
+  store.saveBusiness(business);
+  // Unfollow on every live socket, best-effort — it must never block
+  // the delete.
+  if (channel.jid) {
+    for (const sock of liveChannelSockets(business)) {
+      try {
+        if (sock && typeof sock.newsletterUnfollow === 'function') await sock.newsletterUnfollow(channel.jid);
+      } catch (_) {}
+    }
+  }
+  res.json({ ok: true, removed: req.params.channelId });
 });
 
 // Keep the old disconnect route name working too (it is defined above).
@@ -1944,4 +2253,4 @@ app.listen(PORT, () => {
 
 // Exported for tests (test-board-auto-sync.js drives syncBoardLeads
 // directly + over HTTP). Requiring this module still boots the server.
-module.exports = { app, syncBoardLeads, appendCampaignLeads };
+module.exports = { app, syncBoardLeads, appendCampaignLeads, parseAdminLeadsText };
