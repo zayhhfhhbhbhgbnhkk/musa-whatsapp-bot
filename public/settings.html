@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
 <title>Musa WhatsApp Bot Platform — Settings</title>
-<link rel="stylesheet" href="/style.css?v=20261213">
+<link rel="stylesheet" href="/style.css?v=20261214">
 </head>
 <body>
 <header class="topbar">
@@ -61,9 +61,21 @@
         </select>
       </div>
       <p class="muted">Pause between bulk messages. Leave empty for the usual 8–15 seconds. Between 5 seconds and 60 minutes.</p>
+      <label for="settingsBulkDailyCap">Bulk daily cap per number</label>
+      <input id="settingsBulkDailyCap" type="number" min="0" max="500" step="1" inputmode="numeric" placeholder="50" aria-label="Bulk daily cap per number">
+      <p class="muted">Most messages one number sends in a day. 0 = no cap. Lower numbers keep a number linked longer.</p>
+      <label for="settingsBulkRestAfter">Bulk rest after</label>
+      <input id="settingsBulkRestAfter" type="number" min="0" max="100" step="1" inputmode="numeric" placeholder="10" aria-label="Bulk rest after how many sends">
+      <p class="muted">Rest after this many sends in one campaign. 0 = no rest.</p>
+      <label for="settingsBulkRestSeconds">Bulk rest seconds</label>
+      <input id="settingsBulkRestSeconds" type="number" min="30" max="600" step="1" inputmode="numeric" placeholder="90" aria-label="Bulk rest seconds">
+      <p class="muted">How long the rest lasts. Between 30 seconds and 10 minutes.</p>
       <label for="settingsLeadWhatsapp">Alert WhatsApp number</label>
       <input id="settingsLeadWhatsapp" inputmode="tel" autocomplete="tel">
       <p class="muted">New-lead alerts go to this WhatsApp number.</p>
+      <label for="settingsChannelInviteMessage">Channel invite message</label>
+      <textarea id="settingsChannelInviteMessage" rows="2" maxlength="500" placeholder="Follow our channels for the latest updates:"></textarea>
+      <p class="muted">Sent once to a new customer after the first reply, followed by your channel links. Edit the links on the Admin page.</p>
       <p class="muted" id="settingsSaveStatus" style="margin:8px 0 0"></p>
     </section>
 
@@ -90,6 +102,6 @@
 </main>
 
 <div id="toast"></div>
-<script src="/app.js?v=20261213"></script>
+<script src="/app.js?v=20261214"></script>
 </body>
 </html>

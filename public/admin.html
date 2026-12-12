@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
 <title>Musa WhatsApp Bot Platform — Admin Panel</title>
-<link rel="stylesheet" href="/style.css?v=20261213">
+<link rel="stylesheet" href="/style.css?v=20261214">
 </head>
 <body>
 <header class="topbar">
@@ -28,6 +28,7 @@
     <a href="#usersSection" data-section="usersSection"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>Users</a>
     <a href="#drawerAddBlock" data-action="add-number"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>Add Number</a>
     <a href="#bulkSection" data-section="bulkSection"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg>Bulk campaigns</a>
+    <a href="#adminLeadsSection" data-section="adminLeadsSection"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>Upload leads</a>
     <a href="/settings.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Settings</a>
     <div class="drawer-add" id="drawerAddBlock">
       <h3>Add Number</h3>
@@ -123,6 +124,41 @@
         <span class="private-badge" id="bulkCount"></span>
       </div>
       <div id="bulkList"><p class="empty-note">No businesses yet.</p></div>
+    </section>
+
+    <section class="card" id="adminLeadsSection">
+      <div class="card-head">
+        <span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span>
+        <h2>Upload leads</h2>
+        <span class="private-badge" id="adminLeadsCount"></span>
+      </div>
+      <p class="muted section-note">Upload leads the same way Muse does — a file or pasted lines — into the same campaign leads the Leads Campaign uses. One lead per line: <b>phone | message</b>, <b>phone,message</b>, or just the phone (uses the default message below). Duplicates and already-sent leads are skipped automatically.</p>
+      <label for="adminLeadsBusiness">Business</label>
+      <select id="adminLeadsBusiness" onchange="refreshAdminLeadsCount()"></select>
+      <label for="adminLeadsFile">Leads file (.txt or .csv)</label>
+      <input type="file" id="adminLeadsFile" accept=".txt,.csv,text/plain,text/csv">
+      <label for="adminLeadsText">Or paste leads</label>
+      <textarea id="adminLeadsText" rows="4" placeholder="03001234567 | Hello, we build websites&#10;03001234568,Hello — see our work&#10;03001234569"></textarea>
+      <label for="adminLeadsMessage">Default message (for lines with only a phone)</label>
+      <input id="adminLeadsMessage" autocomplete="off" placeholder="Message for phone-only lines">
+      <button type="button" onclick="uploadAdminLeads()">Upload leads</button>
+      <p class="muted" id="adminLeadsResult"></p>
+    </section>
+
+    <section class="card" id="channelsSection" hidden>
+      <div class="card-head">
+        <span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg></span>
+        <h2>Channels</h2>
+        <button class="small secondary" type="button" onclick="closeChannels()">Close</button>
+      </div>
+      <p class="muted section-note" id="channelsSubtitle">WhatsApp channels this business follows — the bot follows them from its own number, and new customers get the links once after their first reply.</p>
+      <p class="muted" id="channelsCount">0 channels</p>
+      <div class="gap-row">
+        <input id="channelNameInput" autocomplete="off" placeholder="Channel name" aria-label="Channel name">
+        <input id="channelLinkInput" autocomplete="off" placeholder="https://whatsapp.com/channel/…" aria-label="Channel link">
+        <button id="channelAddBtn" type="button" class="small secondary" onclick="addChannel()">Add</button>
+      </div>
+      <div id="channelList"><p class="empty-note">No channels yet.</p></div>
     </section>
   </div>
 </main>
@@ -226,6 +262,10 @@
     var viewBtn = isLinkedBusiness(b)
       ? ' <button class="small" type="button" onclick="openBotChats(\'' + esc(b.id) + '\', \'' + esc(b.name || b.id || '') + '\')">View WhatsApp</button>'
       : '';
+    // Channels (2026-12-12): per-business channel list — the bot
+    // follows them from its own number, and new customers get the
+    // links once after their first reply.
+    var channelsBtn = ' <button class="small" type="button" onclick="openChannels(\'' + esc(b.id) + '\', \'' + esc(b.name || b.id || '') + '\')">Channels</button>';
     // Permanent remove (2026-12-10, Part 2): one Remove button per
     // account in the row — accounts[] here only ever holds
     // stored-linked accounts, so each button is a real logout. The
@@ -241,7 +281,7 @@
       '<span class="act-sub">' + esc(linkedLine) + '</span>' +
       logoutNote(b) +
       '<span class="act-sub">' + esc(t.users || 0) + ' users · ' + esc(t.incoming || 0) + ' messages in · ' + esc(t.replies || 0) + ' replies out</span></div>' +
-      linkBadge(b) + viewBtn + removeBtns + '</div>';
+      linkBadge(b) + viewBtn + channelsBtn + removeBtns + '</div>';
   }
 
   function render(data) {
@@ -316,7 +356,80 @@
         '<span class="act-sub">' + esc(c.count || 0) + ' campaigns · ' + esc(c.numbers || 0) + ' numbers entered · ' + esc(c.reached || 0) + ' reached</span></div>' +
         '<button class="small" type="button" onclick="openBulk(\'' + esc(b.id) + '\')">Open bulk</button></div>';
     }).join('') : '<p class="empty-note">No businesses yet.</p>';
+
+    // Upload leads — business picker, filled once from the overview so
+    // the 10-second refresh never wipes the admin's selection.
+    populateAdminLeadsBusinesses(businesses);
   }
+
+  // Admin leads upload (2026-12-12): same campaign-leads store the
+  // Leads Campaign reads — file or paste, per-lead message, behind the
+  // same admin token as every other admin call.
+  function populateAdminLeadsBusinesses(businesses) {
+    var sel = document.getElementById('adminLeadsBusiness');
+    if (!sel || sel.options.length) return;
+    var list = Array.isArray(businesses) ? businesses : [];
+    if (!list.length) list = [{ id: 'musa-social-store', name: 'musa-social-store' }];
+    sel.innerHTML = list.map(function (b) {
+      return '<option value="' + esc(b.id || '') + '"' + (b.id === 'musa-social-store' ? ' selected' : '') + '>' + esc(b.name || b.id || '') + '</option>';
+    }).join('');
+  }
+
+  window.refreshAdminLeadsCount = async function () {
+    var badge = document.getElementById('adminLeadsCount');
+    if (!badge) return;
+    var sel = document.getElementById('adminLeadsBusiness');
+    var biz = (sel && sel.value) || 'musa-social-store';
+    try {
+      var res = await fetch('/api/business/' + encodeURIComponent(biz) + '/campaign-leads');
+      if (!res.ok) throw new Error('Request failed: ' + res.status);
+      var d = await res.json();
+      var leads = Array.isArray(d.leads) ? d.leads : [];
+      var adminCount = leads.filter(function (l) { return l && l.source === 'admin'; }).length;
+      badge.textContent = adminCount + (adminCount === 1 ? ' admin lead' : ' admin leads');
+    } catch (e) {
+      badge.textContent = '';
+    }
+  };
+
+  window.uploadAdminLeads = async function () {
+    if (!token) { showPrivate(); return; }
+    var sel = document.getElementById('adminLeadsBusiness');
+    var biz = (sel && sel.value) || 'musa-social-store';
+    var fileInput = document.getElementById('adminLeadsFile');
+    var file = fileInput && fileInput.files ? fileInput.files[0] : null;
+    var text = (document.getElementById('adminLeadsText') || {}).value || '';
+    var message = ((document.getElementById('adminLeadsMessage') || {}).value || '').trim();
+    var resultEl = document.getElementById('adminLeadsResult');
+    if (!file && !text.trim()) { toast('Upload a file or paste leads first.'); return; }
+    try {
+      var res, d;
+      if (file) {
+        var fd = new FormData();
+        fd.append('file', file);
+        if (message) fd.append('message', message);
+        res = await fetch('/api/business/' + encodeURIComponent(biz) + '/campaign-leads/admin?t=' + encodeURIComponent(token), { method: 'POST', body: fd });
+      } else {
+        res = await fetch('/api/business/' + encodeURIComponent(biz) + '/campaign-leads/admin?t=' + encodeURIComponent(token), {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: text, message: message }),
+        });
+      }
+      d = await res.json().catch(function () { return {}; });
+      if (!res.ok) throw new Error(d.error || ('Request failed: ' + res.status));
+      var line = 'Imported ' + d.imported + ', skipped ' + d.skipped + '.';
+      if (resultEl) resultEl.textContent = line;
+      toast(line);
+      if (d.imported > 0) {
+        if (document.getElementById('adminLeadsText')) document.getElementById('adminLeadsText').value = '';
+        if (fileInput) fileInput.value = '';
+      }
+      refreshAdminLeadsCount();
+    } catch (e) {
+      if (resultEl) resultEl.textContent = 'Error: ' + e.message;
+      toast('Error: ' + e.message);
+    }
+  };
 
   // --- Bot chats (2026-11-26): the bot's customer chats for ONE
   // business, behind the same admin token. Chat list first, then the
@@ -404,12 +517,104 @@
     botChatsBusinessName = '';
   };
 
+  // --- Channels (2026-12-12): per-business WhatsApp channels. The
+  // bot follows them from its own number, and new customers get the
+  // links once after their first reply. No dummy data — empty states
+  // when the business has no channels yet. Unlimited adds.
+  var channelsBusinessId = '';
+  var channelsBusinessName = '';
+
+  window.openChannels = async function (id, name) {
+    if (!token) { showPrivate(); return; }
+    channelsBusinessId = id;
+    channelsBusinessName = name || id;
+    var section = document.getElementById('channelsSection');
+    if (section) section.hidden = false;
+    document.getElementById('channelsSubtitle').textContent =
+      'Channels for ' + channelsBusinessName + ' — the bot follows them from its own number, and new customers get the links once after their first reply. The invite text is set on the Settings page.';
+    if (section && section.scrollIntoView) section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    loadChannels();
+  };
+
+  window.closeChannels = function () {
+    var section = document.getElementById('channelsSection');
+    if (section) section.hidden = true;
+    channelsBusinessId = '';
+    channelsBusinessName = '';
+  };
+
+  async function loadChannels() {
+    if (!channelsBusinessId) return;
+    var listEl = document.getElementById('channelList');
+    var countEl = document.getElementById('channelsCount');
+    listEl.innerHTML = '<p class="empty-note">Loading channels…</p>';
+    try {
+      var res = await fetch('/api/business/' + encodeURIComponent(channelsBusinessId) + '/channels');
+      if (!res.ok) throw new Error('Request failed: ' + res.status);
+      var d = await res.json();
+      var channels = d.channels || [];
+      countEl.textContent = channels.length + (channels.length === 1 ? ' channel' : ' channels');
+      if (!channels.length) {
+        listEl.innerHTML = '<p class="empty-note">No channels yet — add one above.</p>';
+        return;
+      }
+      listEl.innerHTML = channels.map(function (c) {
+        var jidNote = c.jid ? '' : 'JID not resolved yet — resolves when a number is linked';
+        return '<div class="act-row"><span class="act-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg></span>' +
+          '<div class="act-body"><b>' + esc(c.name || '') + '</b>' +
+          '<span class="act-sub">' + esc(c.link || '') + '</span>' +
+          (jidNote ? '<span class="act-sub">' + esc(jidNote) + '</span>' : '') + '</div>' +
+          ' <button class="small danger" type="button" onclick="removeChannel(\'' + esc(c.id) + '\')">Remove</button></div>';
+      }).join('');
+    } catch (e) {
+      listEl.innerHTML = '<p class="empty-note">Could not load channels — try again.</p>';
+    }
+  }
+
+  window.addChannel = async function () {
+    if (!channelsBusinessId) return;
+    var nameEl = document.getElementById('channelNameInput');
+    var linkEl = document.getElementById('channelLinkInput');
+    var name = nameEl.value.trim(), link = linkEl.value.trim();
+    if (!name || !link) { toast('Enter a channel name and link first.'); return; }
+    try {
+      var res = await fetch('/api/business/' + encodeURIComponent(channelsBusinessId) + '/channels', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: name, link: link })
+      });
+      var d = await res.json().catch(function () { return {}; });
+      if (!res.ok) throw new Error(d.error || ('Request failed: ' + res.status));
+      toast('Channel added.');
+      nameEl.value = ''; linkEl.value = '';
+      loadChannels();
+    } catch (e) {
+      toast('Error: ' + e.message);
+    }
+  };
+
+  window.removeChannel = async function (channelId) {
+    if (!channelsBusinessId) return;
+    if (!confirm('Remove this channel? The bot will unfollow it.')) return;
+    try {
+      var res = await fetch('/api/business/' + encodeURIComponent(channelsBusinessId) + '/channels/' + encodeURIComponent(channelId), {
+        method: 'DELETE'
+      });
+      var d = await res.json().catch(function () { return {}; });
+      if (!res.ok) throw new Error(d.error || ('Request failed: ' + res.status));
+      toast('Channel removed.');
+      loadChannels();
+    } catch (e) {
+      toast('Error: ' + e.message);
+    }
+  };
+
   window.loadOverview = async function () {
     if (!token) { showPrivate(); return; }
     try {
       var res = await fetch('/api/admin/overview?t=' + encodeURIComponent(token));
       if (!res.ok) { showPrivate(); return; }
       render(await res.json());
+      refreshAdminLeadsCount();
     } catch (e) {
       document.getElementById('overviewLine').textContent = 'Could not load the admin overview — will try again in 10 seconds.';
     }

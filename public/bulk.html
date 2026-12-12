@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
 <title>Musa WhatsApp Bot Platform — Bulk Messages</title>
-<link rel="stylesheet" href="/style.css?v=20261213">
-<link rel="stylesheet" href="/bulk-pages.css?v=20261213">
+<link rel="stylesheet" href="/style.css?v=20261214">
+<link rel="stylesheet" href="/bulk-pages.css?v=20261214">
 </head>
 <body data-bulk-page="landing">
 <header class="topbar">
@@ -42,6 +42,16 @@
     <span id="statusBadge" class="badge waiting">CHECKING…</span>
     <span id="linkHint"><a href="/connect.html">Link WhatsApp →</a></span>
   </div>
+
+  <!-- Sending load today (2026-12-12, Worker A): per-number sends
+       made today against the daily cap, from GET /bulk-stats, plus
+       the last logout line when one was ever recorded. Plain
+       document flow — nothing fixed, the page keeps scrolling. -->
+  <section class="card" id="bulkLoadSection" aria-label="Sending load today">
+    <h2>Sending load today</h2>
+    <div id="bulkLoadList"><p class="muted">Loading…</p></div>
+    <p class="muted" id="bulkLastLogout" style="display:none"></p>
+  </section>
 
   <!-- Campaign types (2026-12-12, Worker A restructure): the old page
        crammed the wizard under a big Get-a-number card and the wizard
@@ -105,7 +115,7 @@
 </main>
 
 <div id="toast"></div>
-<script src="/app.js?v=20261213"></script>
-<script src="/bulk.js?v=20261213"></script>
+<script src="/app.js?v=20261214"></script>
+<script src="/bulk.js?v=20261214"></script>
 </body>
 </html>

@@ -87,6 +87,7 @@ function bulkSendFromOptions(selected) {
   }
   const sel = (v) => (selected === v ? ' selected' : '');
   return '<option value=""' + sel('') + '>Select a number</option>'
+    + '<option value="auto"' + sel('auto') + '>Auto (rotate across linked numbers)</option>'
     + bulkSenderAccounts.map((a) => '<option value="' + esc(a.phone) + '"' + sel(a.phone) + '>' + esc(a.phone) + '</option>').join('');
 }
 
@@ -94,7 +95,7 @@ function bulkSendFromOptions(selected) {
 // (kept rendering as before) — keep that value as an option there so
 // the select never silently drops the campaign's current sender.
 function bulkSendFromOptionsForCampaign(selected) {
-  const legacy = (selected === 'primary' || selected === 'all')
+  const legacy = (selected === 'primary' || selected === 'all' || selected === 'auto')
     ? '<option value="' + esc(selected) + '" selected>' + esc(sendFromLabel({ sendFrom: selected })) + '</option>' : '';
   if (!bulkSenderAccounts.length) return legacy || '<option value="">Link WhatsApp first</option>';
   const sel = (v) => (selected === v ? ' selected' : '');
@@ -103,7 +104,10 @@ function bulkSendFromOptionsForCampaign(selected) {
 
 function bulkSenderSelected() {
   const sel = document.getElementById('bulkSendFrom');
-  const v = sel ? String(sel.value || '').replace(/\D/g, '') : '';
+  if (!sel) return null;
+  const raw = String(sel.value || '').trim();
+  if (raw === 'auto') return 'auto';
+  const v = raw.replace(/\D/g, '');
   return v || null;
 }
 
@@ -116,6 +120,8 @@ function applySenderGate() {
     hint.textContent = 'Sending from your only linked number: ' + bulkSenderAccounts[0].phone + '.';
   } else if (!bulkSenderSelected()) {
     hint.textContent = 'Pick a number first — Start is blocked until a sender is selected.';
+  } else if (bulkSenderSelected() === 'auto') {
+    hint.textContent = 'Auto: rotating across your linked numbers.';
   } else {
     hint.textContent = 'Sending from ' + bulkSenderSelected() + '.';
   }
@@ -124,6 +130,7 @@ function applySenderGate() {
 function sendFromLabel(c) {
   if (!c || !c.sendFrom || c.sendFrom === 'primary') return 'Primary number';
   if (c.sendFrom === 'all') return 'All linked numbers';
+  if (c.sendFrom === 'auto') return 'Auto (rotate across linked numbers)';
   return c.sendFrom;
 }
 
@@ -235,9 +242,18 @@ async function loadCampaignLeads() {
       if (!bulkCampaignLeads.some((l) => String(l.id) === id)) bulkSelectedLeadIds.delete(id);
     }
     renderCampaignLeadsList();
-    if (hint) hint.textContent = bulkCampaignLeads.length
-      ? bulkCampaignLeads.length + ' lead' + (bulkCampaignLeads.length === 1 ? '' : 's') + ' available' + (sender ? ' for ' + sender : '') + '.'
-      : 'No leads available' + (sender ? ' for ' + sender : '') + ' — import from the board or add one manually.';
+    if (hint) {
+      // Counts by source, from the same API response — never hardcoded.
+      // Admin-uploaded leads share this store, so they show here too.
+      const bySource = {};
+      for (const l of bulkCampaignLeads) { const s = (l && l.source) || 'board'; bySource[s] = (bySource[s] || 0) + 1; }
+      const sourceOrder = ['board', 'admin', 'manual'];
+      const parts = sourceOrder.filter((s) => bySource[s]).map((s) => s + ' ' + bySource[s]);
+      for (const s of Object.keys(bySource)) if (!sourceOrder.includes(s)) parts.push(s + ' ' + bySource[s]);
+      hint.textContent = bulkCampaignLeads.length
+        ? bulkCampaignLeads.length + ' lead' + (bulkCampaignLeads.length === 1 ? '' : 's') + ' available' + (sender ? ' for ' + sender : '') + (parts.length ? ' — ' + parts.join(' · ') : '') + '.'
+        : 'No leads available' + (sender ? ' for ' + sender : '') + ' — import from the board or add one manually.';
+    }
     // Last automatic/manual board sync, one line (GET /campaign-leads
     // carries lastBoardSync). Never shown on other bulk pages — the
     // element only exists on the leads campaign page.
@@ -451,12 +467,13 @@ function renderBulkReview() {
   const count = bulkRecipientCount();
   const kindLabel = bulkSource === 'manual' ? 'Manual numbers' : bulkSource === 'pool' ? 'Pool numbers' : 'Leads campaign';
   const sender = bulkSenderSelected();
+  const senderLabel = sender === 'auto' ? 'Auto (rotate across linked numbers)' : sender;
   const saveAsClients = document.getElementById('bulkSaveAsClients');
   const msg = bulkSource === 'leads'
     ? '<p class="meta">Each lead gets its own message — see step 2 for the per-lead list.</p>'
     : '<p class="msg-preview">' + esc((document.getElementById('bulkMessage') || {}).value.trim()) + '</p>';
   el.innerHTML = '<p><b>' + count + ' recipient' + (count === 1 ? '' : 's') + '</b> · ' + esc(kindLabel) + ' · ' + (bulkType === 'draft' ? 'Draft' : 'Send') + '</p>'
-    + '<p class="meta">Send from: ' + (sender ? esc(sender) : 'Not selected') + '</p>'
+    + '<p class="meta">Send from: ' + (senderLabel ? esc(senderLabel) : 'Not selected') + '</p>'
     + '<p class="meta">Timer: ' + esc(bulkGapText()) + '</p>'
     + (bulkSource === 'leads' ? '<p class="meta">No attachment — leads carry their own message.</p>'
       : (bulkMediaId ? '<p class="meta">Attachment: ' + esc(bulkMediaKind || '') + ' — ' + esc(bulkMediaName || '') + '</p>' : '<p class="meta">No attachment — text only.</p>'))
@@ -476,7 +493,7 @@ function showView(which) {
   // Leaving the Make-drafts view stops the auto-advance — a later
   // return to this tab must never open a chat out of nowhere.
   if (which !== 'makedrafts') makeDraftsDisarm();
-  if (which === 'campaigns') loadBulkCampaigns();
+  if (which === 'campaigns') { loadBulkCampaigns(); loadBulkStats(); }
 }
 function showBulkWizard() {
   // On the landing there is no wizard — the three campaign cards are
@@ -878,6 +895,43 @@ async function startBulkCampaign() {
     toast('Campaign failed: ' + e.message);
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = 'Start Campaign'; }
+  }
+}
+
+// --- Sending load today (2026-12-12, Worker A) -----------------------
+// Per-number sends made today against the daily cap, from
+// GET /bulk-stats, plus the last logout line when one was ever
+// recorded. Landing page only — the section exists there and nowhere
+// else. No dummy data: an empty list says no number is linked yet.
+async function loadBulkStats() {
+  const list = document.getElementById('bulkLoadList');
+  if (!list) return;
+  try {
+    const d = await apiJson(api('/bulk-stats'));
+    const senders = Array.isArray(d.senders) ? d.senders : [];
+    if (!senders.length) {
+      list.innerHTML = '<p class="muted empty-note">No WhatsApp number linked yet.</p>';
+    } else {
+      list.innerHTML = '<ul>' + senders.map((s) => {
+        const cap = (typeof s.cap === 'number' && s.cap > 0) ? ' / ' + s.cap : ' (no daily cap)';
+        const state = s.linked ? 'linked' : 'not linked';
+        return '<li>' + esc(s.phone || '') + ' — ' + (s.sentToday || 0) + ' sent today' + esc(cap) + ' · ' + esc(state) + '</li>';
+      }).join('') + '</ul>';
+    }
+    const logoutEl = document.getElementById('bulkLastLogout');
+    const lo = d.businessLastLogout;
+    if (logoutEl) {
+      if (lo && lo.at) {
+        logoutEl.style.display = '';
+        logoutEl.textContent = 'Last logout: ' + new Date(lo.at).toLocaleString()
+          + (lo.reason ? ' — ' + lo.reason : '') + (lo.phone ? ' (' + lo.phone + ')' : '');
+      } else {
+        logoutEl.style.display = 'none';
+        logoutEl.textContent = '';
+      }
+    }
+  } catch (e) {
+    list.innerHTML = '<p class="muted empty-note">Could not load sending load.</p>';
   }
 }
 

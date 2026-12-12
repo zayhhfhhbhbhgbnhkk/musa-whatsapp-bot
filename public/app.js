@@ -446,7 +446,18 @@ async function loadSettings() {
         else { gu.value = 'seconds'; gv.value = String(gap); }
       } else { gu.value = 'seconds'; gv.value = ''; }
     }
+    // Bulk safety: daily cap / rest after / rest seconds, with the
+    // server defaults (50 / 10 / 90) when the business has none yet.
+    const capEl = $('settingsBulkDailyCap');
+    if (capEl) capEl.value = String(typeof b.bulkDailyCap === 'number' ? b.bulkDailyCap : 50);
+    const restAfterEl = $('settingsBulkRestAfter');
+    if (restAfterEl) restAfterEl.value = String(typeof b.bulkRestAfter === 'number' ? b.bulkRestAfter : 10);
+    const restSecsEl = $('settingsBulkRestSeconds');
+    if (restSecsEl) restSecsEl.value = String(typeof b.bulkRestSeconds === 'number' ? b.bulkRestSeconds : 90);
     if (has('settingsLeadWhatsapp')) $('settingsLeadWhatsapp').value = b.leadWhatsapp || '';
+    // Channel invite message (2026-12-12): the text sent with the
+    // channel links after a new customer's first reply.
+    if (has('settingsChannelInviteMessage')) $('settingsChannelInviteMessage').value = b.channelInviteMessage || '';
     renderDoNotReply(b.doNotReply);
   } catch (e) { /* settings could not be loaded — fields stay blank */ }
 }
@@ -464,6 +475,21 @@ async function saveSettings() {
       bulkGapSeconds = Math.min(3600, Math.max(5, g));
     }
   }
+  // Bulk safety: daily cap 0–500 (0 = no cap), rest after 0–100
+  // (0 = no rest), rest seconds 30–600. Empty falls back to the
+  // server defaults (50 / 10 / 90).
+  const clampNum = (id, min, max, fallback) => {
+    const el = $(id);
+    if (!el) return fallback;
+    const raw = String(el.value || '').trim();
+    if (raw === '') return fallback;
+    const n = Math.round(Number(raw));
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(max, Math.max(min, n));
+  };
+  const bulkDailyCap = clampNum('settingsBulkDailyCap', 0, 500, 50);
+  const bulkRestAfter = clampNum('settingsBulkRestAfter', 0, 100, 10);
+  const bulkRestSeconds = clampNum('settingsBulkRestSeconds', 30, 600, 90);
   if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
   try {
     await apiJson(api('/settings'), {
@@ -472,7 +498,11 @@ async function saveSettings() {
         name: $('settingsName').value,
         replyDelaySeconds: readDelayFields('settingsReplyDelayValue', 'settingsReplyDelayUnit', 0, 600),
         bulkGapSeconds,
+        bulkDailyCap,
+        bulkRestAfter,
+        bulkRestSeconds,
         leadWhatsapp: $('settingsLeadWhatsapp').value,
+        channelInviteMessage: has('settingsChannelInviteMessage') ? $('settingsChannelInviteMessage').value : undefined,
       }),
     });
     if (status) status.textContent = 'Saved.';
