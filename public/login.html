@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B3D2E">
+<title>Musa WhatsApp Bot Platform — Log in</title>
+<link rel="stylesheet" href="/style.css?v=20261217">
+<link rel="stylesheet" href="/musa.css?v=20261217">
+<style>
+.auth-divider { display: flex; align-items: center; gap: 12px; margin: 18px 0 2px; color: var(--musa-muted); font-size: 13px; font-weight: 700; }
+.auth-divider::before, .auth-divider::after { content: ""; flex: 1; height: 1px; background: #E7F0EA; }
+.auth-provider { width: 100%; margin-top: 10px; }
+.auth-provider:first-of-type { margin-top: 0; }
+.auth-provider svg { width: 20px; height: 20px; flex: none; }
+.auth-submit { width: 100%; margin-top: 14px; }
+.auth-switch { margin-top: 16px; text-align: center; }
+.auth-switch a { color: var(--musa-green); font-weight: 700; }
+</style>
+</head>
+<body class="musa-page">
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand-name">Musa <em>WhatsApp Bot</em></div>
+    <a class="topbar-gear" href="/index.html" aria-label="Home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg></a>
+  </div>
+</header>
+
+<main>
+  <section class="musa-hero fade-up" style="--d:.05s">
+    <div class="musa-hero-inner">
+      <div class="musa-hero-text">
+        <h1>Welcome back</h1>
+        <p>Log in to your Musa WhatsApp Bot account.</p>
+      </div>
+      <img class="musa-hero-img" src="/musa-robot.png?v=20261217" alt="Musa robot mascot">
+    </div>
+  </section>
+
+  <section class="musa-card fade-up" style="--d:.10s" aria-label="Log in">
+    <p class="muted" id="authNotSetup" hidden>Authentication is not set up yet — please try again later.</p>
+    <button class="musa-btn-ghost auth-provider" id="googleBtn" type="button" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.9-.1-1.5-.3-2.2H12v4.1h6.5c-.1 1.1-.8 2.7-2.4 3.8l3.7 2.9c2.3-2.1 3.7-5.2 3.7-8.6z"/><path fill="#34A853" d="M12 24c3.2 0 5.9-1.1 7.9-2.9l-3.7-2.9c-1 .7-2.3 1.1-4.2 1.1-3.2 0-5.9-2.1-6.8-5.1L1.3 17.2C3.3 21.2 7.3 24 12 24z"/><path fill="#FBBC05" d="M5.2 14.2c-.2-.7-.4-1.4-.4-2.2s.1-1.5.4-2.2L1.3 6.8C.5 8.4 0 10.1 0 12s.5 3.6 1.3 5.2l3.9-3z"/><path fill="#EA4335" d="M12 4.7c1.8 0 3 .8 3.7 1.4l3.3-3.2C17.9 1.1 15.2 0 12 0 7.3 0 3.3 2.8 1.3 6.8l3.9 3c.9-3 3.6-5.1 7-5.1z"/></svg>Continue with Google</button>
+    <button class="musa-btn-ghost auth-provider" id="facebookBtn" type="button" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#1877F2" d="M13.5 21.9v-7.8h2.6l.4-3h-3V9.2c0-.9.3-1.5 1.6-1.5h1.5V5c-.3 0-1.2-.1-2.2-.1-2.2 0-3.7 1.3-3.7 3.8v2.4H8v3h2.7v7.8h2.8z"/></svg>Continue with Facebook</button>
+    <div class="auth-divider"><span>or log in with email</span></div>
+    <form id="loginForm" novalidate>
+      <label for="loginEmail">Email</label>
+      <input id="loginEmail" type="email" autocomplete="email" autocapitalize="off" spellcheck="false" placeholder="you@example.com">
+      <label for="loginPassword">Password</label>
+      <input id="loginPassword" type="password" autocomplete="current-password" placeholder="Your password">
+      <p class="muted" id="authError" role="alert"></p>
+      <button class="musa-btn auth-submit" id="loginBtn" type="submit" disabled>Log in</button>
+    </form>
+    <p class="muted auth-switch">No account yet? <a href="/signup.html">Create an account</a></p>
+  </section>
+</main>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script>
+(function () {
+  'use strict';
+  // Session token key shared with admin.html (LS_ADMIN_SESSION there).
+  var LS_SESSION = 'musaAdminSession';
+  var LS_BUSINESS_ID = 'musa-business-id';
+  var SS_FACEBOOK_TOKEN = 'musaFacebookSeedToken';
+  var authReady = false;
+
+  function $(id) { return document.getElementById(id); }
+  function setError(msg) { var el = $('authError'); if (el) el.textContent = msg || ''; }
+  function setButtonsEnabled(enabled) {
+    var ids = ['googleBtn', 'facebookBtn', 'loginBtn'];
+    for (var i = 0; i < ids.length; i++) {
+      var el = $(ids[i]);
+      if (el) el.disabled = !enabled;
+    }
+  }
+  function showNotSetup() {
+    var note = $('authNotSetup');
+    if (note) note.hidden = false;
+    setButtonsEnabled(false);
+  }
+  function friendlyError(e) {
+    var code = (e && e.code) || '';
+    if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') return 'Wrong email or password. Please try again.';
+    if (code === 'auth/user-not-found') return 'No account with this email. Try creating an account instead.';
+    if (code === 'auth/invalid-email') return 'Enter a valid email address.';
+    if (code === 'auth/popup-closed-by-user') return 'The sign-in window was closed before finishing. Please try again.';
+    if (code === 'auth/popup-blocked' || code === 'auth/cancelled-popup-request') return 'The sign-in window was blocked. Please allow pop-ups for this site and try again.';
+    if (code === 'auth/network-request-failed') return 'Could not reach the server — check your connection and try again.';
+    if (code === 'auth/too-many-requests') return 'Too many failed attempts — please wait a little and try again.';
+    return 'Something went wrong — please try again.';
+  }
+
+  // Exchange the Firebase ID token for a platform session token and
+  // store it under the same key admin.html uses for its session.
+  async function exchangeSession(user) {
+    var idToken = await user.getIdToken();
+    var headers = { 'Content-Type': 'application/json' };
+    var existing = '';
+    try { existing = localStorage.getItem(LS_SESSION) || ''; } catch (e) {}
+    if (existing) headers['Authorization'] = 'Bearer ' + existing;
+    var res = await fetch('/api/auth/session', {
+      method: 'POST', headers: headers,
+      body: JSON.stringify({ idToken: idToken })
+    });
+    var d = await res.json().catch(function () { return {}; });
+    if (!res.ok || !d.sessionToken) throw new Error(d.error || 'Sign-in failed. Please try again.');
+    try { localStorage.setItem(LS_SESSION, d.sessionToken); } catch (e) {}
+    return d.sessionToken;
+  }
+
+  // After any successful Firebase sign-in: swap the ID token for a
+  // platform session, then hand a Facebook access token to the
+  // business (or keep it in sessionStorage until the first business
+  // is created). The Facebook token is never stored in localStorage
+  // and never logged.
+  async function afterSignIn(user, fbAccessToken) {
+    var sessionToken = await exchangeSession(user);
+    if (fbAccessToken) {
+      var businessId = '';
+      try { businessId = localStorage.getItem(LS_BUSINESS_ID) || ''; } catch (e) {}
+      if (businessId) {
+        try {
+          await fetch('/api/business/' + encodeURIComponent(businessId) + '/facebook/seed', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + sessionToken },
+            body: JSON.stringify({ accessToken: fbAccessToken })
+          });
+        } catch (e) {}
+      } else {
+        try { sessionStorage.setItem(SS_FACEBOOK_TOKEN, fbAccessToken); } catch (e) {}
+      }
+    }
+    location.href = '/index.html';
+  }
+
+  async function signInWithProvider(kind) {
+    if (!authReady) return;
+    setError('');
+    setButtonsEnabled(false);
+    try {
+      var provider, result;
+      if (kind === 'google') {
+        provider = new firebase.auth.GoogleAuthProvider();
+        result = await firebase.auth().signInWithPopup(provider);
+        await afterSignIn(result.user, null);
+      } else {
+        provider = new firebase.auth.FacebookAuthProvider();
+        provider.addScope('email');
+        result = await firebase.auth().signInWithPopup(provider);
+        var cred = null;
+        if (result.credential) {
+          cred = result.credential;
+        } else if (firebase.auth.FacebookAuthProvider.credentialFromResult) {
+          cred = firebase.auth.FacebookAuthProvider.credentialFromResult(result);
+        }
+        await afterSignIn(result.user, cred ? cred.accessToken : null);
+      }
+    } catch (e) {
+      setError(friendlyError(e));
+      setButtonsEnabled(true);
+    }
+  }
+
+  var googleBtn = $('googleBtn');
+  if (googleBtn) googleBtn.addEventListener('click', function () { signInWithProvider('google'); });
+  var facebookBtn = $('facebookBtn');
+  if (facebookBtn) facebookBtn.addEventListener('click', function () { signInWithProvider('facebook'); });
+
+  var form = $('loginForm');
+  if (form) form.addEventListener('submit', async function (e) {
+    e.preventDefault();
+    if (!authReady) return;
+    var email = (($('loginEmail') || {}).value || '').trim();
+    var password = (($('loginPassword') || {}).value || '');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setError('Enter a valid email address.'); return; }
+    if (!password) { setError('Enter your password.'); return; }
+    setError('');
+    setButtonsEnabled(false);
+    try {
+      var cred = await firebase.auth().signInWithEmailAndPassword(email, password);
+      await afterSignIn(cred.user, null);
+    } catch (err) {
+      setError(friendlyError(err));
+      setButtonsEnabled(true);
+    }
+  });
+
+  // Load the Firebase config from the server. Until it answers that
+  // auth is configured, the three sign-in buttons stay disabled.
+  (async function loadConfig() {
+    try {
+      var res = await fetch('/api/auth/config');
+      var d = await res.json().catch(function () { return {}; });
+      if (!res.ok || d.configured === false) { showNotSetup(); return; }
+      var cfg = d.firebaseConfig || d.config;
+      if (!cfg || !cfg.apiKey) { showNotSetup(); return; }
+      firebase.initializeApp(cfg);
+      authReady = true;
+      setButtonsEnabled(true);
+    } catch (e) {
+      setError('Could not reach the server — check your connection and try again.');
+      setButtonsEnabled(false);
+    }
+  })();
+})();
+</script>
+</body>
+</html>

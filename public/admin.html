@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0B3D2E">
 <title>Musa WhatsApp Bot Platform — Admin Panel</title>
-<link rel="stylesheet" href="/style.css?v=20261216">
-<link rel="stylesheet" href="/musa.css?v=20261216">
+<link rel="stylesheet" href="/style.css?v=20261217">
+<link rel="stylesheet" href="/musa.css?v=20261217">
 </head>
 <body>
 <header class="topbar">
@@ -111,11 +111,16 @@
       <div class="card musa-card fade-up-head" style="--d:.35s">
         <span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
         <h2>Users &amp; access</h2>
-        <button class="small secondary" type="button" onclick="loadAccessUsers()">Refresh</button>
+        <button class="small secondary" type="button" onclick="loadAccessUsers();loadRegisteredAccounts()">Refresh</button>
       </div>
       <p class="muted section-note">Devices that asked to open this admin panel. Approve a device and it can use the panel without the private link. Revoke takes that access away.</p>
       <p id="accessUsersCounts">Total users: 0 — approved 0 · pending 0 · denied 0</p>
       <div id="accessUsersList"><p class="empty-note musa-empty">No users yet.</p></div>
+      <div id="registeredAccountsSection" style="margin-top:22px">
+        <h3 style="margin:0 0 8px">Registered accounts</h3>
+        <p class="muted" id="registeredAccountsCount">Total users: 0</p>
+        <div id="registeredAccountsList"><p class="empty-note musa-empty">No registered accounts yet.</p></div>
+      </div>
     </section>
 
     <section class="card musa-card fade-up" id="adminLoginSection" hidden style="--d:.30s">
@@ -665,6 +670,7 @@
       var loginSection = document.getElementById('adminLoginSection');
       if (loginSection) loginSection.hidden = false;
       loadAccessUsers();
+      loadRegisteredAccounts();
       loadLoginStatus();
     }
     loadOverview();
@@ -1212,6 +1218,75 @@
       if (!res.ok) throw new Error(d.error || ('Request failed: ' + res.status));
       toast(action === 'approve' ? 'Device approved.' : action === 'deny' ? 'Device denied.' : 'Device access revoked.');
       loadAccessUsers();
+    } catch (e) {
+      toast('Error: ' + e.message);
+    }
+  };
+
+  // --- Registered accounts (2026-12-17): Firebase user accounts that
+  // signed in through login.html / signup.html. Super-admin only
+  // (link or session) — the whole Users & access section is hidden
+  // from device users, so this subsection never shows to them.
+  // Backend contract: GET /api/admin/users ->
+  // {configured, users:[{uid,email,name,photoURL,providers[],role,
+  // disabled,createdAt}]}; POST /api/admin/users/:uid/disable|enable|
+  // revoke -> {ok:true}. Same admin token as every other admin call.
+  window.loadRegisteredAccounts = async function () {
+    if (adminLevel !== 'link' && adminLevel !== 'session') return;
+    var listEl = document.getElementById('registeredAccountsList');
+    var countEl = document.getElementById('registeredAccountsCount');
+    if (!listEl || !countEl) return;
+    listEl.innerHTML = '<p class="empty-note musa-empty">Loading accounts…</p>';
+    try {
+      var res = await fetch(withAuth('/api/admin/users'));
+      if (!res.ok) throw new Error('Request failed: ' + res.status);
+      var d = await res.json();
+      if (d.configured === false) {
+        countEl.textContent = 'Total users: 0';
+        listEl.innerHTML = '<p class="empty-note musa-empty">User accounts are not set up yet (Firebase not connected).</p>';
+        return;
+      }
+      var users = Array.isArray(d.users) ? d.users : [];
+      countEl.textContent = 'Total users: ' + users.length;
+      listEl.innerHTML = users.length ? users.map(registeredAccountRow).join('') : '<p class="empty-note musa-empty">No registered accounts yet.</p>';
+    } catch (e) {
+      listEl.innerHTML = '<p class="empty-note musa-empty">Could not load accounts — try again.</p>';
+    }
+  };
+
+  function registeredAccountRow(u) {
+    var title = u.name || u.email || u.uid || 'Unknown account';
+    var sub = [];
+    if (u.name && u.email) sub.push(u.email);
+    if (Array.isArray(u.providers) && u.providers.length) sub.push('Signed in with ' + u.providers.join(', '));
+    if (u.role) sub.push('Role: ' + u.role);
+    if (u.createdAt) {
+      var joined = fmtTime(u.createdAt);
+      if (joined) sub.push('Joined ' + joined);
+    }
+    var badge = u.disabled
+      ? '<span class="badge not-linked">Disabled</span>'
+      : '<span class="badge linked">Active</span>';
+    var toggle = u.disabled
+      ? ' <button class="small" type="button" onclick="decideRegisteredAccount(\'' + esc(u.uid) + '\', \'enable\')">Enable</button>'
+      : ' <button class="small danger" type="button" onclick="decideRegisteredAccount(\'' + esc(u.uid) + '\', \'disable\')">Disable</button>';
+    var revoke = ' <button class="small danger" type="button" onclick="decideRegisteredAccount(\'' + esc(u.uid) + '\', \'revoke\')">Revoke</button>';
+    return '<div class="act-row"><span class="act-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>' +
+      '<div class="act-body"><b>' + esc(title) + '</b>' +
+      sub.map(function (s) { return '<span class="act-sub">' + esc(s) + '</span>'; }).join('') + '</div>' +
+      badge + toggle + revoke + '</div>';
+  }
+
+  window.decideRegisteredAccount = async function (uid, action) {
+    if (adminLevel !== 'link' && adminLevel !== 'session') return;
+    if (action !== 'disable' && action !== 'enable' && action !== 'revoke') return;
+    if (action === 'revoke' && !confirm('Revoke this account? The user will lose access and cannot sign in again with this account.')) return;
+    try {
+      var res = await fetch(withAuth('/api/admin/users/' + encodeURIComponent(uid) + '/' + action), { method: 'POST' });
+      var d = await res.json().catch(function () { return {}; });
+      if (!res.ok) throw new Error(d.error || ('Request failed: ' + res.status));
+      toast(action === 'disable' ? 'Account disabled.' : action === 'enable' ? 'Account enabled.' : 'Account revoked.');
+      loadRegisteredAccounts();
     } catch (e) {
       toast('Error: ' + e.message);
     }
