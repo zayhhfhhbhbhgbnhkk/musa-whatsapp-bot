@@ -18,7 +18,15 @@ a.bulk-type-card { display: block; color: inherit; text-decoration: none; }
    8 failed" says exactly what happened, with no success styling. */
 .failed-count { color: var(--red); font-weight: 700; }
 .campaign-outcome { font-weight: 700; margin: 8px 0; }
-a.bulk-type-card:hover, a.bulk-type-card:focus-visible { border-color: var(--navy); outline: none; }
-a.bulk-type-card svg.bulk-type-icon { width: 28px; height: 28px; color: var(--navy); display: block; margin-bottom: 8px; }
+a.bulk-type-card:hover, a.bulk-type-card:focus-visible { border-color: var(--musa-green, var(--navy)); outline: none; }
+a.bulk-type-card svg.bulk-type-icon { width: 28px; height: 28px; color: var(--musa-green, var(--navy)); display: block; margin-bottom: 8px; }
 a.bulk-type-card h2 { margin: 0 0 6px; }
 a.bulk-type-card p { margin: 0; }
+
+/* Reskin (2026-12-13, Worker B): green bubbly radii for the wizard and
+   type cards. Tokens come from musa.css; fallbacks keep the old look
+   if it is absent. Nothing here redefines a musa-* class. */
+.wizard-step { border-radius: var(--r-md, 20px); }
+a.bulk-type-card { border-radius: var(--r-lg, 28px); }
+.steps-indicator .step { border-radius: 999px; }
+.source-panel, .review-box, .preview-box { border-radius: var(--r-md, 20px); }

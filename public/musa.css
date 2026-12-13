@@ -1,0 +1,349 @@
+/* ==========================================================================
+   MUSA DESIGN SYSTEM — shared by every page (2026-12-13, Worker A)
+   --------------------------------------------------------------------------
+   Deep-green + fresh-green identity from the reference mockups. Loaded
+   AFTER style.css, so these rules win where they overlap. All pages
+   stay on normal document scrolling (style.css v5 shell) — nothing
+   here reintroduces a 100dvh-column / overflow-hidden shell.
+   No dummy data lives in CSS: numbers, labels and states are all set
+   by JS from real endpoints. Icons are inline SVG only — never emoji.
+   ========================================================================== */
+:root {
+  --musa-deep: #0B3D2E;
+  --musa-green: #16A34A;
+  --musa-green2: #22C55E;
+  --musa-mint: #DCFCE7;
+  --musa-bg: #F2F7F4;
+  --musa-card: #FFFFFF;
+  --musa-ink: #0F241B;
+  --musa-muted: #5B6B62;
+  --musa-blue: #2563EB;
+  --musa-purple: #7C3AED;
+  --musa-orange: #EA580C;
+  --r-lg: 28px;
+  --r-md: 20px;
+  --r-sm: 14px;
+  --musa-shadow: 0 1px 2px rgba(11, 61, 46, .05), 0 8px 24px rgba(11, 61, 46, .08);
+  --musa-shadow-lg: 0 2px 4px rgba(11, 61, 46, .06), 0 16px 40px rgba(11, 61, 46, .14);
+}
+
+/* --- Page shell: phone-width column, centred on desktop ------------------ */
+body.musa-page { background: var(--musa-bg); color: var(--musa-ink); }
+body.musa-page .topbar-inner { max-width: 480px; }
+body.musa-page main { max-width: 480px; padding-left: 16px; padding-right: 16px; }
+body.musa-page main.musa-home { padding-bottom: calc(118px + env(safe-area-inset-bottom)); }
+
+/* --- Hero: deep-green gradient card with glow blobs ---------------------- */
+.musa-hero {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, #0B3D2E 0%, #0F5C3F 55%, #16A34A 100%);
+  border-radius: var(--r-lg);
+  color: #fff;
+  padding: 20px 18px;
+  margin: 0 0 14px;
+  box-shadow: var(--musa-shadow-lg);
+}
+.musa-hero::before, .musa-hero::after {
+  content: ""; position: absolute; border-radius: 50%; pointer-events: none;
+  filter: blur(2px);
+}
+.musa-hero::before {
+  width: 220px; height: 220px; right: -70px; top: -90px;
+  background: radial-gradient(circle, rgba(34, 197, 94, .55), rgba(34, 197, 94, 0) 70%);
+}
+.musa-hero::after {
+  width: 180px; height: 180px; left: -60px; bottom: -110px;
+  background: radial-gradient(circle, rgba(220, 252, 231, .28), rgba(220, 252, 231, 0) 70%);
+}
+.musa-hero-inner { position: relative; z-index: 1; display: flex; gap: 8px; align-items: center; }
+.musa-hero-text { flex: 1 1 auto; min-width: 0; }
+.musa-hero h1, .musa-hero h2 {
+  margin: 0 0 2px; font-size: 23px; line-height: 1.2; letter-spacing: -.02em;
+  font-weight: 800; color: #fff;
+}
+.musa-hero .musa-hero-tag { font-size: 15px; font-weight: 800; color: #BBF7D0; margin: 0 0 6px; }
+.musa-hero p { margin: 0; color: rgba(255, 255, 255, .85); font-size: 13.5px; line-height: 1.5; }
+.musa-hero .musa-btn { margin-top: 14px; }
+.musa-hero-img {
+  flex: 0 0 132px; width: 132px; height: 132px; object-fit: cover;
+  border-radius: 50%; margin: -8px -6px -8px 0;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .35);
+  background: #0B3D2E;
+}
+
+/* --- Stat cards: pastel, icon chip + big number + label + sparkline ------ */
+.musa-stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin: 0 0 14px; }
+.musa-stat {
+  position: relative; overflow: hidden;
+  background: var(--musa-card); border-radius: 24px;
+  padding: 16px 14px 12px;
+  box-shadow: var(--musa-shadow);
+  transition: transform .18s ease, box-shadow .18s ease;
+}
+.musa-stat:hover { transform: translateY(-2px); box-shadow: var(--musa-shadow-lg); }
+.musa-stat .musa-stat-top { display: flex; align-items: flex-start; gap: 10px; }
+.musa-stat-icon {
+  width: 46px; height: 46px; flex: none; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; color: #fff;
+  box-shadow: 0 4px 12px rgba(11, 61, 46, .25);
+}
+.musa-stat-icon svg { width: 24px; height: 24px; display: block; }
+.musa-stat-num {
+  font-size: 27px; font-weight: 800; line-height: 1.05; letter-spacing: -.02em;
+  color: var(--musa-ink); font-variant-numeric: tabular-nums; word-break: break-word;
+}
+.musa-stat-num-text { font-size: 22px; line-height: 1.15; }
+.musa-stat-label { color: var(--musa-muted); font-size: 13px; font-weight: 600; margin-top: 3px; }
+.musa-stat .musa-spark { display: block; width: 100%; height: 26px; margin-top: 8px; opacity: .85; }
+.musa-stat .musa-spark path { fill: none; stroke-width: 2.5; stroke-linecap: round; }
+.tone-green { background: #F0FDF4; }
+.tone-green .musa-stat-icon { background: linear-gradient(135deg, #22C55E, #15803D); }
+.tone-green .musa-spark path { stroke: #22C55E; }
+.tone-blue { background: #EFF6FF; }
+.tone-blue .musa-stat-icon { background: linear-gradient(135deg, #3B82F6, #1D4ED8); }
+.tone-blue .musa-spark path { stroke: #3B82F6; }
+.tone-purple { background: #F5F3FF; }
+.tone-purple .musa-stat-icon { background: linear-gradient(135deg, #A78BFA, #6D28D9); }
+.tone-purple .musa-spark path { stroke: #A78BFA; }
+.tone-orange { background: #FFF7ED; }
+.tone-orange .musa-stat-icon { background: linear-gradient(135deg, #FB923C, #C2410C); }
+.tone-orange .musa-spark path { stroke: #FB923C; }
+
+/* --- Generic white card ---------------------------------------------------- */
+.musa-card {
+  background: var(--musa-card); border-radius: 24px;
+  padding: 18px; margin: 0 0 14px;
+  box-shadow: var(--musa-shadow);
+  transition: transform .18s ease, box-shadow .18s ease;
+}
+.musa-card:hover { transform: translateY(-2px); box-shadow: var(--musa-shadow-lg); }
+.musa-card > h2, .musa-card > h3 { margin: 0 0 4px; font-size: 18px; font-weight: 800; letter-spacing: -.01em; }
+.musa-card > p { margin: 0; color: var(--musa-muted); font-size: 14px; line-height: 1.55; }
+
+/* --- Buttons: green gradient pill + white ghost pill ---------------------- */
+.musa-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  background: linear-gradient(135deg, #22C55E, #16A34A);
+  color: #fff; border: 0; border-radius: 999px;
+  padding: 12px 22px; min-height: 48px; width: auto;
+  font: inherit; font-size: 15px; font-weight: 700; text-decoration: none;
+  cursor: pointer; margin: 0;
+  box-shadow: 0 6px 16px rgba(22, 163, 74, .35);
+  transition: transform .15s ease, filter .15s ease, box-shadow .15s ease;
+}
+.musa-btn:hover { filter: brightness(1.06); }
+.musa-btn:active { transform: scale(.97); box-shadow: 0 3px 8px rgba(22, 163, 74, .3); }
+.musa-btn svg { width: 18px; height: 18px; display: block; }
+.musa-btn-ghost {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  background: #fff; color: var(--musa-green);
+  border: 1.5px solid #BBF7D0; border-radius: 999px;
+  padding: 11px 20px; min-height: 48px; width: auto;
+  font: inherit; font-size: 15px; font-weight: 700; text-decoration: none;
+  cursor: pointer; margin: 0;
+  box-shadow: 0 2px 8px rgba(11, 61, 46, .08);
+  transition: transform .15s ease, background .15s ease;
+}
+.musa-btn-ghost:hover { background: var(--musa-mint); }
+.musa-btn-ghost:active { transform: scale(.97); }
+.musa-btn-ghost svg { width: 18px; height: 18px; display: block; }
+
+/* --- Bubbly pill tabs ------------------------------------------------------- */
+.musa-pilltabs {
+  display: flex; gap: 6px; padding: 5px;
+  background: #E7F0EA; border-radius: 999px;
+  overflow-x: auto; scrollbar-width: none;
+}
+.musa-pilltabs::-webkit-scrollbar { display: none; }
+.musa-pilltabs button, .musa-pilltabs a {
+  flex: 1 1 0; min-width: 0; white-space: nowrap;
+  background: transparent; border: 0; border-radius: 999px;
+  color: var(--musa-muted); font: inherit; font-size: 14px; font-weight: 700;
+  padding: 10px 14px; min-height: 42px; margin: 0; width: auto;
+  box-shadow: none; cursor: pointer; text-decoration: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  transition: background .2s ease, color .2s ease, box-shadow .2s ease;
+}
+.musa-pilltabs button:active, .musa-pilltabs a:active { transform: scale(.97); box-shadow: none; }
+.musa-pilltabs .pill-active {
+  background: #fff; color: var(--musa-deep);
+  box-shadow: 0 2px 8px rgba(11, 61, 46, .16);
+}
+
+/* --- Floating pill bottom nav + centre WhatsApp FAB ------------------------ */
+.musa-bottomnav {
+  position: fixed; left: 12px; right: 12px; bottom: calc(10px + env(safe-area-inset-bottom));
+  z-index: 50; max-width: 480px; margin: 0 auto;
+  display: flex; align-items: flex-end; justify-content: space-around;
+  background: #fff; border-radius: 999px;
+  padding: 8px 6px 10px;
+  box-shadow: 0 10px 32px rgba(11, 61, 46, .22), 0 2px 8px rgba(11, 61, 46, .1);
+}
+.musa-bottomnav a, .musa-bottomnav button {
+  flex: 1 1 0; min-width: 0; max-width: 64px;
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 4px 0 0; margin: 0;
+  background: none; border: 0; border-radius: 14px; box-shadow: none;
+  color: var(--musa-muted); font-family: inherit; font-size: 10.5px; font-weight: 700;
+  text-decoration: none; cursor: pointer;
+}
+.musa-bottomnav a svg, .musa-bottomnav button svg { width: 22px; height: 22px; display: block; }
+.musa-bottomnav a.active, .musa-bottomnav button.active { color: var(--musa-green); }
+.musa-bottomnav a:active, .musa-bottomnav button:active { transform: scale(.94); filter: none; }
+.musa-fab {
+  flex: 0 0 60px !important; max-width: 60px !important;
+  width: 60px; height: 60px; margin-top: -34px !important; padding: 0 !important;
+  border-radius: 50% !important;
+  background: linear-gradient(135deg, #25D366, #16A34A) !important;
+  color: #fff !important;
+  display: flex !important; align-items: center !important; justify-content: center !important;
+  box-shadow: 0 8px 20px rgba(22, 163, 74, .5), 0 0 0 5px #fff !important;
+}
+.musa-fab svg { width: 30px !important; height: 30px !important; }
+.musa-fab:active { transform: scale(.94) !important; }
+
+/* --- Quick-action tiles ------------------------------------------------------ */
+.musa-qa-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.musa-qa-tile {
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  padding: 16px 6px 12px; border-radius: var(--r-md);
+  text-decoration: none; color: var(--musa-ink);
+  font-size: 12.5px; font-weight: 700; line-height: 1.25; text-align: center;
+  transition: transform .18s ease, box-shadow .18s ease;
+}
+.musa-qa-tile:hover { transform: translateY(-2px); }
+.musa-qa-tile:active { transform: scale(.97); }
+.musa-qa-tile svg { width: 26px; height: 26px; display: block; }
+.musa-qa-tile.qa-green { background: #DCFCE7; color: #14532D; }
+.musa-qa-tile.qa-purple { background: #EDE9FE; color: #4C1D95; }
+.musa-qa-tile.qa-blue { background: #DBEAFE; color: #1E3A8A; }
+.musa-qa-tile.qa-orange { background: #FFEDD5; color: #7C2D12; }
+
+/* --- Live dot: pulsing green "Connected" ------------------------------------ */
+.musa-live-dot {
+  display: inline-flex; align-items: center; gap: 7px;
+  font-size: 13.5px; font-weight: 800; color: #15803D;
+}
+.musa-live-dot i {
+  width: 10px; height: 10px; border-radius: 50%; background: #22C55E; flex: none;
+  box-shadow: 0 0 0 0 rgba(34, 197, 94, .5);
+  animation: musa-pulse 1.8s ease-out infinite;
+}
+.musa-live-dot.off { color: #B45309; }
+.musa-live-dot.off i { background: #F59E0B; animation: none; box-shadow: 0 0 0 3px #FEF3C7; }
+@keyframes musa-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(34, 197, 94, .45); }
+  70% { box-shadow: 0 0 0 8px rgba(34, 197, 94, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0); }
+}
+
+/* --- Entrance: staggered fade/slide-up. Delay via style="--d:.05s" -------- */
+.fade-up { opacity: 0; animation: musa-fade-up .5s ease forwards; animation-delay: var(--d, 0s); }
+@keyframes musa-fade-up {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* --- Page head, section titles, empty state, chips ------------------------- */
+.musa-pagehead {
+  display: flex; align-items: center; gap: 10px;
+  margin: 4px 0 16px;
+}
+.musa-pagehead h1 { flex: 1; margin: 0; font-size: 24px; font-weight: 800; letter-spacing: -.02em; }
+.musa-pagehead .musa-back {
+  width: 44px; height: 44px; flex: none; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: #fff; color: var(--musa-ink); text-decoration: none;
+  box-shadow: var(--musa-shadow);
+}
+.musa-pagehead .musa-back svg { width: 22px; height: 22px; }
+.musa-section-title {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 17px; font-weight: 800; letter-spacing: -.01em;
+  margin: 18px 2px 10px;
+}
+.musa-section-title svg { width: 20px; height: 20px; color: var(--musa-green); flex: none; }
+.musa-section-title a, .musa-section-title .musa-viewall {
+  margin-left: auto; font-size: 13.5px; font-weight: 700; color: var(--musa-blue);
+  text-decoration: none; display: inline-flex; align-items: center; gap: 3px;
+  background: none; border: 0; padding: 0; min-height: 0; width: auto; box-shadow: none;
+}
+.musa-section-title .musa-viewall svg { width: 15px; height: 15px; color: var(--musa-blue); }
+.musa-empty {
+  text-align: center; padding: 20px 12px;
+  color: var(--musa-muted); font-size: 14px; line-height: 1.55;
+}
+.musa-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 11px; border-radius: 999px;
+  background: var(--musa-mint); color: #14532D;
+  font-size: 12.5px; font-weight: 800; white-space: nowrap;
+}
+.musa-chip.blue { background: #DBEAFE; color: #1E3A8A; }
+.musa-chip.purple { background: #EDE9FE; color: #4C1D95; }
+.musa-chip.orange { background: #FFEDD5; color: #7C2D12; }
+
+/* --- Shimmer skeleton while loading ---------------------------------------- */
+.musa-skeleton {
+  border-radius: 10px; color: transparent !important; user-select: none;
+  background: linear-gradient(90deg, #E7F0EA 25%, #F5FAF7 50%, #E7F0EA 75%);
+  background-size: 200% 100%;
+  animation: musa-shimmer 1.2s linear infinite;
+  min-height: 1em;
+}
+@keyframes musa-shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+
+/* --- Home-only rows ---------------------------------------------------------- */
+.musa-conn { display: flex; gap: 14px; align-items: flex-start; }
+.musa-conn-icon {
+  width: 58px; height: 58px; flex: none; border-radius: 50%;
+  background: linear-gradient(135deg, #25D366, #16A34A); color: #fff;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 6px 16px rgba(22, 163, 74, .4);
+}
+.musa-conn-icon svg { width: 30px; height: 30px; display: block; }
+.musa-conn-body { flex: 1; min-width: 0; }
+.musa-conn-body h2 { font-size: 18px; margin: 0 0 4px; }
+.musa-conn-body p { margin: 4px 0 0; color: var(--musa-muted); font-size: 13.5px; line-height: 1.5; word-break: break-word; }
+.musa-conn .musa-btn-ghost { flex: none; align-self: center; }
+.musa-activity-row {
+  display: flex; gap: 12px; align-items: flex-start;
+  padding: 12px 2px; border-top: 1px solid #EDF2EF;
+}
+.musa-activity-row:first-of-type { border-top: 0; padding-top: 4px; }
+.musa-activity-row:last-child { padding-bottom: 2px; }
+.musa-activity-ic {
+  width: 38px; height: 38px; flex: none; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; color: #fff;
+  background: linear-gradient(135deg, #22C55E, #15803D);
+}
+.musa-activity-ic.blue { background: linear-gradient(135deg, #3B82F6, #1D4ED8); }
+.musa-activity-ic.purple { background: linear-gradient(135deg, #A78BFA, #6D28D9); }
+.musa-activity-ic svg { width: 20px; height: 20px; display: block; }
+.musa-activity-body { flex: 1; min-width: 0; }
+.musa-activity-body b { display: block; font-size: 14.5px; line-height: 1.35; word-break: break-word; }
+.musa-activity-body span { display: block; color: var(--musa-muted); font-size: 13px; margin-top: 2px; }
+.musa-activity-time { flex: none; color: var(--musa-muted); font-size: 12.5px; font-weight: 700; white-space: nowrap; }
+
+/* --- Small phones: nothing overflows at 360px ------------------------------- */
+@media (max-width: 380px) {
+  .musa-hero h1, .musa-hero h2 { font-size: 20px; }
+  .musa-hero-img { flex-basis: 108px; width: 108px; height: 108px; }
+  .musa-stat-num { font-size: 23px; }
+  .musa-qa-grid { gap: 8px; }
+  .musa-qa-tile { font-size: 11.5px; padding: 14px 4px 10px; }
+  .musa-bottomnav a, .musa-bottomnav button { font-size: 9.5px; }
+  .musa-fab { flex-basis: 54px !important; max-width: 54px !important; width: 54px; height: 54px; }
+}
+
+/* --- Reduced motion: entrances, pulse and shimmer all go still ------------- */
+@media (prefers-reduced-motion: reduce) {
+  .fade-up { opacity: 1; animation: none; }
+  .musa-live-dot i { animation: none; }
+  .musa-skeleton { animation: none; }
+  .musa-stat, .musa-card, .musa-qa-tile, .musa-btn, .musa-btn-ghost { transition: none; }
+}
