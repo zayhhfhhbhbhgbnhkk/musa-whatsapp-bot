@@ -23,6 +23,7 @@ if (typeof globalThis.crypto === 'undefined') {
 require('dotenv').config({ path: require('path').join(__dirname, '.env') });
 const express = require('express');
 const multer = require('multer');
+const QRCode = require('qrcode'); // server-side QR rendering (no third-party QR service)
 const path = require('path');
 const fs = require('fs');
 const store = require('./src/store');
@@ -38,6 +39,7 @@ const bulk = require('./src/bulk');
 const clients = require('./src/clients');
 const channels = require('./src/channels');
 const access = require('./src/access');
+const adminAuth = require('./src/admin-auth');
 
 // Board-leads import (Campaigns v2, 2026-12-11): src/board-leads.js
 // is Worker B's module — parseBoardLeads(data) and fetchBoardLeads().
@@ -91,7 +93,10 @@ app.use(express.urlencoded({ extended: true }));
 app.use((req, res, next) => {
   if (req.path !== '/activity.html') return next();
   const business = store.getBusiness(businessId(req));
-  if (!activity.activityTokenMatches(business, String(req.query.t || ''))) return res.status(404).send('Not found');
+  // The activity token gates this page as before; a logged-in admin
+  // session (username + password login, src/admin-auth.js) opens it
+  // too — same gate family, same owner.
+  if (!activity.activityTokenMatches(business, String(req.query.t || '')) && !adminAuth.verifySessionToken(String(req.query.t || ''))) return res.status(404).send('Not found');
   next();
 });
 // Admin page (2026-11-23, Zaib; access control 2026-12-13): /admin.html
@@ -162,6 +167,49 @@ app.post('/api/business/:id/pairing-code', async (req, res) => {
   }
 });
 
+// --- 1b. WhatsApp Connect via QR code (2026-12-13, Zaib) ---
+// Same session restore as the pairing code, minus the code request:
+// POST /connect-qr starts a socket for this number WITHOUT requesting
+// a pairing code, so Baileys emits a QR. The phone number is still
+// required — it keys the per-account auth dir, exactly as in pairing.
+// GET /qr returns the latest QR as a PNG data URL rendered locally
+// with the `qrcode` package (never a third-party QR service). 404
+// when no QR is currently held: no session starting, already linked,
+// or the socket died / the QR expired. Baileys re-emits a fresh QR
+// when the old one expires and the stored value is replaced, so the
+// page polls this endpoint and refreshes the image.
+app.post('/api/business/:id/connect-qr', async (req, res) => {
+  try {
+    const id = businessId(req);
+    const phone = normalizePhone((req.body || {}).phone);
+    if (!phone || phone.length < 10 || phone.length > 15) return res.status(400).json({ error: 'Valid phone number is required, 10-15 digits, e.g. 923106865269' });
+    if (whatsapp.isLiveLinked(id, phone)) return res.status(409).json({ error: 'WhatsApp number ' + phone + ' is already linked for this business. Disconnect that number first to link a different number.' });
+    const out = await whatsapp.requestQrCode(id, phone);
+    if (out.linked) return res.json({ ok: true, phone, started: true, linked: true, instructions: 'This number is already linked — no QR code needed.' });
+    res.json({
+      ok: true,
+      phone,
+      started: true,
+      linked: false,
+      instructions: 'Phone: WhatsApp > Linked Devices > Link a device, then scan the QR code.',
+    });
+  } catch (e) {
+    const status = e.status || (/already linked/i.test(String(e.message || '')) ? 409 : 500);
+    res.status(status).json({ error: String(e.message || e) });
+  }
+});
+
+app.get('/api/business/:id/qr', async (req, res) => {
+  const entry = whatsapp.getQr(businessId(req));
+  if (!entry) return res.status(404).json({ error: 'No QR code available right now — tap "Show QR code" to start a new QR session, or link with a pairing code instead.' });
+  try {
+    const dataUrl = await QRCode.toDataURL(entry.qr, { width: 256, margin: 1 });
+    res.json({ qr: dataUrl, format: 'data-url', phone: entry.phone || null, updatedAt: entry.updatedAt, hasQr: true });
+  } catch (e) {
+    res.status(500).json({ error: 'Could not render the QR code — please try again.' });
+  }
+});
+
 // --- LID -> phone number mapping (2026-11-22, Zaib): replies to a
 // LID can land in a different chat thread than the one the customer
 // watches — the receipts proved 14 old replies sit READ on the phone
@@ -196,12 +244,15 @@ app.get('/api/business/:id/status', (req, res) => {
   // phone. The top-level linked / whatsappStatus / pairingCode fields
   // still describe the PRIMARY account, for old clients.
   const accounts = whatsapp.accountsStatus(business);
+  const qrEntry = whatsapp.getQr(id);
   res.json({
     business: activity.publicBusiness(business),
     whatsappStatus: liveStatus,
     linked,
     pairingCode: session.pairingCode || null,
     pairingExpiresAt: session.pairingExpiresAt || null,
+    hasQr: !!qrEntry,
+    qrUpdatedAt: qrEntry ? qrEntry.updatedAt : null,
     linkedNumbers: accounts,
     accounts,
     lastLogout: business.lastLogout || null,
@@ -218,7 +269,9 @@ app.get('/api/business/:id/status', (req, res) => {
 app.get('/api/business/:id/activity', (req, res) => {
   const id = businessId(req);
   const business = store.getBusiness(id);
-  if (!activity.activityTokenMatches(business, String(req.query.t || ''))) return res.status(404).json({ error: 'Not found' });
+  // The per-business activity token gates this as before; a logged-in
+  // admin session (username + password login) opens it too.
+  if (!activity.activityTokenMatches(business, String(req.query.t || '')) && !adminAuth.verifySessionToken(String(req.query.t || ''))) return res.status(404).json({ error: 'Not found' });
   const session = whatsapp.getSession(id);
   const linked = whatsapp.isLiveLinked(id);
   const events = activity.getActivityEvents(id);
@@ -261,10 +314,17 @@ app.post('/api/business/:id/activity/token', (req, res) => {
 // handlers are synchronous read-check-write in one handler, which is
 // atomic in Node's single thread.
 // Admin token helper: the token lives on the 'musa-social-store'
-// business record, checked against ?t=.
+// business record, checked against ?t=. A logged-in admin session
+// (username + password login, src/admin-auth.js) has exactly the same
+// powers as the private link token: it is accepted here as ?t= or
+// X-Device-Token, so every adminTokenOk / adminAccessGate route works
+// for a logged-in admin too. Approved-device tokens are NOT accepted
+// here — they only pass adminAccessGate, as before.
 function adminTokenOk(req) {
   const owner = store.getBusiness('musa-social-store');
-  return activity.activityTokenMatches(owner, String(req.query.t || ''));
+  if (activity.activityTokenMatches(owner, String(req.query.t || ''))) return true;
+  const t = String(req.query.t || req.headers['x-device-token'] || '');
+  return !!adminAuth.verifySessionToken(t);
 }
 
 // Device access (2026-12-13, Worker A): an admin-gated route also
@@ -613,6 +673,99 @@ app.post('/api/business/:id/access-users/:deviceId/revoke', (req, res) => {
   res.json({ user: access.publicAccessUser(user) });
 });
 
+// --- Admin username + password login (2026-12-13, Worker E) --------
+// An ADDITIONAL way into the admin panel, next to the private token
+// link and approved-device tokens (src/admin-auth.js). The password
+// is never stored, logged or returned — only its scrypt hash lives
+// on the server. Wrong credentials get one generic error, never a
+// hint which field was wrong. Max 5 failed tries per device/IP per
+// 15 minutes, then a temporary lockout (429); failed attempts are
+// logged in activity. A successful login mints a 30-day session
+// token with exactly the same powers as the private link token.
+
+// Log in with the admin username + password. Public endpoint — the
+// rate limit below is the only guard, and it counts failures only.
+app.post('/api/admin/login', (req, res) => {
+  const key = adminAuth.clientKey(req);
+  const lock = adminAuth.loginLockStatus(key);
+  if (lock.locked) {
+    return res.status(429).json({
+      error: 'Too many failed login attempts — try again in ' + Math.ceil(lock.retryAfterSeconds / 60) + ' minute(s).',
+      retryAfterSeconds: lock.retryAfterSeconds,
+    });
+  }
+  const b = req.body || {};
+  const username = String(b.username || '').trim();
+  const password = String(b.password || '');
+  if (!username || !password || !adminAuth.verifyLogin(username, password)) {
+    adminAuth.recordFailedLogin(key);
+    // The username attempted is logged, never the password.
+    activity.recordActivity('musa-social-store', { type: 'admin-login-failed', user: username || undefined });
+    return res.status(401).json({ error: 'Wrong username or password.' });
+  }
+  adminAuth.clearFailedLogins(key);
+  const session = adminAuth.mintSession();
+  const info = adminAuth.getLoginInfo();
+  res.json({ ok: true, sessionToken: session.token, expiresAt: session.expiresAt, username: info.username, mustChangePassword: info.mustChangePassword });
+});
+
+// Log out: revoke this session token. Always succeeds — a missing or
+// already-revoked token is still "logged out".
+app.post('/api/admin/logout', (req, res) => {
+  const b = req.body || {};
+  const t = String(req.query.t || b.token || req.headers['x-device-token'] || '');
+  adminAuth.revokeSession(t);
+  res.json({ ok: true });
+});
+
+// Admin login state for the panel: the display username (null while
+// the seeded login is in use — the seeded username is never exposed)
+// and whether the weak seeded password is still in use. Admin only:
+// the private link token or a logged-in session — never a device
+// token. The password hash is never in the response.
+app.get('/api/admin/login/status', (req, res) => {
+  if (!adminTokenOk(req)) return res.status(404).json({ error: 'Not found' });
+  const info = adminAuth.getLoginInfo();
+  res.json({ ok: true, username: info.username, mustChangePassword: info.mustChangePassword });
+});
+
+// Set / change the admin login. Admin only: the private link token
+// or a logged-in session — never a device token. Username up to 64
+// characters; password at least 8 characters, matching its
+// confirmation, and never the seeded default password. Changing the
+// login revokes EVERY session token; when the change came from a
+// logged-in session, a fresh session token is returned so the admin
+// stays logged in.
+app.post('/api/admin/login/setup', (req, res) => {
+  if (!adminTokenOk(req)) return res.status(404).json({ error: 'Not found' });
+  const b = req.body || {};
+  const username = String(b.username || '').trim();
+  const newPassword = String(b.newPassword || '');
+  const confirmPassword = String(b.confirmPassword || '');
+  if (!username || username.length > adminAuth.MAX_USERNAME_LEN) {
+    return res.status(400).json({ error: 'Enter a username (up to 64 characters).' });
+  }
+  if (newPassword.length < adminAuth.MIN_PASSWORD_LEN) {
+    return res.status(400).json({ error: 'Password must be at least 8 characters.' });
+  }
+  if (newPassword !== confirmPassword) {
+    return res.status(400).json({ error: 'Passwords do not match.' });
+  }
+  if (adminAuth.passwordIsSeeded(newPassword)) {
+    return res.status(400).json({ error: 'Choose a different password — the default password cannot be reused.' });
+  }
+  const t = String(req.query.t || req.headers['x-device-token'] || '');
+  const hadSession = !!adminAuth.verifySessionToken(t);
+  adminAuth.setLogin(username, newPassword);
+  const out = { ok: true, username, mustChangePassword: false };
+  if (hadSession) {
+    const session = adminAuth.mintSession();
+    out.sessionToken = session.token;
+    out.expiresAt = session.expiresAt;
+  }
+  res.json(out);
+});
+
 app.post('/api/business/:id/disconnect', async (req, res) => {
   // disconnect() clears the stored linked flag FIRST, so this always
   // succeeds from the board's point of view — even if the socket logout
@@ -686,11 +839,25 @@ app.post('/api/admin/business/:id/accounts/:phone/remove', (req, res, next) => {
 app.post('/api/business/:id/settings', (req, res) => {
   const id = businessId(req);
   const business = store.getBusiness(id);
-  const { name, prompt, leadEmail, leadWhatsapp, replyDelaySeconds, bulkGapSeconds, channelInviteMessage, bulkDailyCap, bulkRestAfter, bulkRestSeconds } = req.body || {};
+  const { name, prompt, leadEmail, leadWhatsapp, replyDelaySeconds, bulkGapSeconds, channelInviteMessage, bulkDailyCap, bulkRestAfter, bulkRestSeconds, alertFlow } = req.body || {};
   if (name !== undefined) business.name = String(name);
   if (prompt !== undefined) business.prompt = String(prompt);
   if (leadEmail !== undefined) business.leadEmail = String(leadEmail).trim();
   if (leadWhatsapp !== undefined) business.leadWhatsapp = String(leadWhatsapp).replace(/\s/g, '');
+  // Payment alert flow (2026-12-13, Worker D): the Brain-guided
+  // alerting rule the owner teaches in Settings — { enabled,
+  // deliveryMessage }. Default OFF; enabling it is the ONLY way the
+  // payment-proof forwarding + owner-"done" delivery runs. Partial
+  // updates: a field that is not sent keeps its stored value.
+  // deliveryMessage is capped at 1000 chars; anything else is ignored.
+  if (alertFlow !== undefined && alertFlow && typeof alertFlow === 'object') {
+    const af = (business.alertFlow && typeof business.alertFlow === 'object')
+      ? business.alertFlow
+      : { enabled: false, deliveryMessage: '' };
+    if (typeof alertFlow.enabled === 'boolean') af.enabled = alertFlow.enabled;
+    if (typeof alertFlow.deliveryMessage === 'string') af.deliveryMessage = alertFlow.deliveryMessage.slice(0, 1000);
+    business.alertFlow = af;
+  }
   // Channel invite message (2026-12-12): the text sent with the
   // channel links to a new customer after their first reply.
   // String only, max 500 chars; anything else is ignored.
