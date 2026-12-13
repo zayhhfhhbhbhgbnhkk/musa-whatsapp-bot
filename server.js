@@ -37,6 +37,7 @@ const linkSetup = require('./src/linkSetup');
 const bulk = require('./src/bulk');
 const clients = require('./src/clients');
 const channels = require('./src/channels');
+const access = require('./src/access');
 
 // Board-leads import (Campaigns v2, 2026-12-11): src/board-leads.js
 // is Worker B's module — parseBoardLeads(data) and fetchBoardLeads().
@@ -93,17 +94,13 @@ app.use((req, res, next) => {
   if (!activity.activityTokenMatches(business, String(req.query.t || ''))) return res.status(404).send('Not found');
   next();
 });
-// Private admin page (2026-11-23, Zaib): /admin.html is unlisted and
-// token-gated against the owner's (musa-social-store) activity token,
-// same shape as the /activity.html gate above. A missing or wrong
-// token gets a plain 404, never a hint it exists. This MUST run before
-// express.static, or the file would be served without the check.
-app.use((req, res, next) => {
-  if (req.path !== '/admin.html') return next();
-  const owner = store.getBusiness('musa-social-store');
-  if (!activity.activityTokenMatches(owner, String(req.query.t || ''))) return res.status(404).send('Not found');
-  next();
-});
+// Admin page (2026-11-23, Zaib; access control 2026-12-13): /admin.html
+// is unlisted and served WITHOUT a token gate, because the request-
+// access screen must be reachable by users who do not have the admin
+// token yet. The page HTML itself leaks no data: the in-page JS gate
+// shows either the request-access screen or the admin panel, and every
+// data route behind it is protected by adminAccessGate (admin token OR
+// approved device token). /activity.html stays token-gated above.
 app.use(express.static(path.join(__dirname, 'public')));
 app.use('/media', express.static(UPLOAD_ROOT));
 
@@ -270,6 +267,34 @@ function adminTokenOk(req) {
   return activity.activityTokenMatches(owner, String(req.query.t || ''));
 }
 
+// Device access (2026-12-13, Worker A): an admin-gated route also
+// accepts an approved device's token (?t= or X-Device-Token) for the
+// business the route belongs to. Returns 'admin' when the owner's
+// activity token matches (exactly today's behaviour), 'device' when
+// the token is an approved device's, 'forbidden' when it belongs to a
+// KNOWN device that is not approved (pending / denied / revoked), and
+// 'none' otherwise. adminAccessGate enforces it: admin/device proceed,
+// forbidden gets a plain 403, none gets today's plain 404.
+function adminAccessOk(req, business) {
+  if (adminTokenOk(req)) return 'admin';
+  const token = String(req.query.t || req.headers['x-device-token'] || '');
+  if (!token) return 'none';
+  const user = access.findAccessUserByToken(business, token);
+  if (!user) return 'none';
+  return user.status === 'approved' ? 'device' : 'forbidden';
+}
+
+function adminAccessGate(req, res, business) {
+  const level = adminAccessOk(req, business);
+  if (level === 'admin' || level === 'device') return true;
+  if (level === 'forbidden') {
+    res.status(403).json({ error: 'Access not approved by the admin yet' });
+    return false;
+  }
+  res.status(404).json({ error: 'Not found' });
+  return false;
+}
+
 // Numbers held by ANY business as an account phone, business.phone or
 // a claimed number — shared by GET /available and POST /claim-many, so
 // both agree on what "available" means. A number linked as an account
@@ -372,7 +397,7 @@ app.post('/api/business/:id/pool/claim/release', (req, res) => {
 // upload history, and the dashboard totals — every number from real
 // stored data, nothing invented.
 app.get('/api/admin/overview', (req, res) => {
-  if (!adminTokenOk(req)) return res.status(404).json({ error: 'Not found' });
+  if (!adminAccessGate(req, res, store.getBusiness('musa-social-store'))) return;
   const businesses = store.listBusinesses().map((b) => {
     const session = whatsapp.getSession(b.id);
     const linked = whatsapp.isLiveLinked(b.id);
@@ -444,13 +469,13 @@ app.get('/api/admin/overview', (req, res) => {
 // never receives the user's personal WhatsApp chats, so those are not
 // and cannot be shown here.
 app.get('/api/admin/business/:id/conversations', (req, res) => {
-  if (!adminTokenOk(req)) return res.status(404).json({ error: 'Not found' });
+  if (!adminAccessGate(req, res, store.getBusiness(businessId(req)))) return;
   const id = businessId(req);
   res.json({ businessId: id, chats: conversations.listConversations(id) });
 });
 
 app.get('/api/admin/business/:id/conversations/:jid', (req, res) => {
-  if (!adminTokenOk(req)) return res.status(404).json({ error: 'Not found' });
+  if (!adminAccessGate(req, res, store.getBusiness(businessId(req)))) return;
   const id = businessId(req);
   const jid = decodeURIComponent(req.params.jid);
   const thread = conversations.getConversationThread(id, jid);
@@ -464,7 +489,7 @@ app.get('/api/admin/business/:id/conversations/:jid', (req, res) => {
 // are skipped, not duplicated; unusable entries are reported as
 // invalid. Nothing is invented — only the numbers given are added.
 app.post('/api/admin/pool', (req, res) => {
-  if (!adminTokenOk(req)) return res.status(404).json({ error: 'Not found' });
+  if (!adminAccessGate(req, res, store.getBusiness('musa-social-store'))) return;
   const input = (req.body || {}).numbers;
   let rawList;
   if (typeof input === 'string') rawList = input.split(/[\r\n,]+/).map((s) => s.trim()).filter(Boolean);
@@ -495,7 +520,7 @@ app.post('/api/admin/pool', (req, res) => {
 // linked right now is refused — disconnect it first, then release it —
 // so a live session is never pulled out from under a business.
 app.post('/api/admin/pool/release', (req, res) => {
-  if (!adminTokenOk(req)) return res.status(404).json({ error: 'Not found' });
+  if (!adminAccessGate(req, res, store.getBusiness('musa-social-store'))) return;
   const phone = numberPool.normalizePoolPhone((req.body || {}).phone);
   const pool = numberPool.loadPool();
   const entry = (pool.numbers || []).find((n) => n.phone === phone);
@@ -513,6 +538,79 @@ app.post('/api/admin/pool/release', (req, res) => {
   numberPool.savePool(pool);
   store.saveBusiness(business);
   res.json({ ok: true, phone: result.phone });
+});
+
+// --- Device access control (2026-12-13, Worker A) -----------------
+// A device (e.g. Zaib's phone) requests access, the admin approves /
+// denies / revokes it, and an approved device presents its token as
+// ?t= or X-Device-Token on the admin-gated routes. The request and
+// poll endpoints are PUBLIC (no token); the list and decisions are
+// admin-token only. The deviceToken is returned ONLY to the device
+// itself, and only while it is approved — never in a list response
+// and never in an approve response (the device polls for it).
+
+// Request access (public). Returns { status, deviceToken? } — the
+// token only when the device is already approved (token recovery for
+// a returning device). A bad deviceId is a 400.
+app.post('/api/business/:id/access-request', (req, res) => {
+  const business = store.getBusiness(businessId(req));
+  const b = req.body || {};
+  let user;
+  try {
+    user = access.requestAccess(business, { deviceId: b.deviceId, deviceName: b.deviceName, label: b.label });
+  } catch (e) {
+    return res.status(400).json({ error: (e && e.message) || 'Invalid deviceId' });
+  }
+  const out = { status: user.status };
+  if (user.status === 'approved' && user.deviceToken) out.deviceToken = user.deviceToken;
+  res.json(out);
+});
+
+// Poll access status (public). 404 for an unknown deviceId; otherwise
+// { status, deviceToken? } — the token only while approved.
+app.get('/api/business/:id/access-request/:deviceId', (req, res) => {
+  const business = store.getBusiness(businessId(req));
+  const user = access.findAccessUser(business, req.params.deviceId);
+  if (!user) return res.status(404).json({ error: 'Unknown device' });
+  const out = { status: user.status };
+  if (user.status === 'approved' && user.deviceToken) out.deviceToken = user.deviceToken;
+  res.json(out);
+});
+
+// List access users (admin token only). Counts + users WITHOUT
+// deviceToken — tokens never leak through a list response.
+app.get('/api/business/:id/access-users', (req, res) => {
+  if (!adminTokenOk(req)) return res.status(404).json({ error: 'Not found' });
+  const business = store.getBusiness(businessId(req));
+  res.json({ ...access.counts(business), users: access.listPublicAccessUsers(business) });
+});
+
+// Approve / deny / revoke one device (admin token only). 404 for an
+// unknown device. Approve mints the deviceToken when the device has
+// none — but the token is NOT returned here; the device fetches it
+// via the poll endpoint above.
+app.post('/api/business/:id/access-users/:deviceId/approve', (req, res) => {
+  if (!adminTokenOk(req)) return res.status(404).json({ error: 'Not found' });
+  const business = store.getBusiness(businessId(req));
+  const user = access.approveAccess(business, req.params.deviceId);
+  if (!user) return res.status(404).json({ error: 'Unknown device' });
+  res.json({ user: access.publicAccessUser(user) });
+});
+
+app.post('/api/business/:id/access-users/:deviceId/deny', (req, res) => {
+  if (!adminTokenOk(req)) return res.status(404).json({ error: 'Not found' });
+  const business = store.getBusiness(businessId(req));
+  const user = access.denyAccess(business, req.params.deviceId);
+  if (!user) return res.status(404).json({ error: 'Unknown device' });
+  res.json({ user: access.publicAccessUser(user) });
+});
+
+app.post('/api/business/:id/access-users/:deviceId/revoke', (req, res) => {
+  if (!adminTokenOk(req)) return res.status(404).json({ error: 'Not found' });
+  const business = store.getBusiness(businessId(req));
+  const user = access.revokeAccess(business, req.params.deviceId);
+  if (!user) return res.status(404).json({ error: 'Unknown device' });
+  res.json({ user: access.publicAccessUser(user) });
 });
 
 app.post('/api/business/:id/disconnect', async (req, res) => {
@@ -578,7 +676,7 @@ app.post('/api/business/:id/accounts/:phone/remove', handleAccountRemove);
 // (missing/wrong token gets a plain 404, never a hint) like every
 // other /api/admin/* route.
 app.post('/api/admin/business/:id/accounts/:phone/remove', (req, res, next) => {
-  if (!adminTokenOk(req)) return res.status(404).json({ error: 'Not found' });
+  if (!adminAccessGate(req, res, store.getBusiness(businessId(req)))) return;
   return handleAccountRemove(req, res, next);
 });
 
@@ -1713,6 +1811,11 @@ app.post('/api/business/:id/campaigns/:campaignId/stop', (req, res) => {
 // renders it as "Sending load today".
 app.get('/api/business/:id/bulk-stats', (req, res) => {
   const business = store.getBusiness(businessId(req));
+  // PUBLIC by design (2026-12-13 coordinator fix): the Bulk page's
+  // "Sending load today" card fetches this without any token, and it
+  // carries no private data (per-number sent-today counts + last
+  // logout). It must NOT be behind adminAccessGate — gating it broke
+  // the Bulk page and 4 bulk-safety tests.
   const today = new Date().toISOString().slice(0, 10);
   const cap = typeof business.bulkDailyCap === 'number' ? business.bulkDailyCap : 50;
   const counts = (business.bulkDailyCounts && business.bulkDailyCounts[today]) || {};
@@ -1959,6 +2062,10 @@ async function syncBoardLeads(businessId) {
 // !consumed.
 app.get('/api/business/:id/campaign-leads', (req, res) => {
   const business = store.getBusiness(businessId(req));
+  // PUBLIC by design (2026-12-13 coordinator fix): the Leads Campaign
+  // wizard (public/bulk.js) fetches this without any token. Only the
+  // ADMIN upload route (/campaign-leads/admin) is gated. Gating this
+  // broke the leads wizard, board auto-sync tests and campaigns-v2.
   const sender = String(req.query.sender || '').replace(/\D/g, '');
   const leads = (business.campaignLeads || []).map((l) => ({
     id: l.id,
@@ -1986,6 +2093,9 @@ app.get('/api/business/:id/campaign-leads', (req, res) => {
 app.post('/api/business/:id/campaign-leads/import', async (req, res) => {
   const id = businessId(req);
   const business = store.getBusiness(id);
+  // PUBLIC by design (2026-12-13 coordinator fix): the Leads Campaign
+  // wizard (public/bulk.js) imports board leads without any token.
+  // Only the ADMIN upload route (/campaign-leads/admin) is gated.
   const b = req.body || {};
   const mod = loadBoardLeads();
   if (!mod || typeof mod.parseBoardLeads !== 'function') {
@@ -2063,7 +2173,7 @@ const uploadAdminLeadsFile = multer({
 });
 
 app.post('/api/business/:id/campaign-leads/admin', (req, res, next) => {
-  if (!adminTokenOk(req)) return res.status(404).json({ error: 'Not found' });
+  if (!adminAccessGate(req, res, store.getBusiness(businessId(req)))) return;
   uploadAdminLeadsFile.single('file')(req, res, (err) => {
     if (err) return res.status(400).json({ error: err.message || 'Upload failed' });
     next();
@@ -2080,7 +2190,10 @@ app.post('/api/business/:id/campaign-leads/admin', (req, res, next) => {
   res.json({ imported: result.imported, skipped: result.skipped, total: result.imported + result.skipped });
 });
 
-// Remove one campaign lead (permanent).
+// Remove one campaign lead (permanent). PUBLIC by design
+// (2026-12-13 coordinator fix): removing a lead from YOUR campaign
+// list is part of the business-user leads flow (campaigns-v2 D9/D11),
+// like listing/importing — only the ADMIN upload is gated.
 app.post('/api/business/:id/campaign-leads/:leadId/remove', (req, res) => {
   const id = businessId(req);
   const business = store.getBusiness(id);
@@ -2138,12 +2251,14 @@ function liveChannelSockets(business) {
 
 app.get('/api/business/:id/channels', (req, res) => {
   const business = store.getBusiness(businessId(req));
+  if (!adminAccessGate(req, res, business)) return;
   res.json({ channels: Array.isArray(business.channels) ? business.channels : [] });
 });
 
 app.post('/api/business/:id/channels', async (req, res) => {
   const id = businessId(req);
   const business = store.getBusiness(id);
+  if (!adminAccessGate(req, res, business)) return;
   const b = req.body || {};
   const name = String(b.name || '').trim();
   const link = String(b.link || '').trim();
@@ -2184,6 +2299,7 @@ app.post('/api/business/:id/channels', async (req, res) => {
 app.delete('/api/business/:id/channels/:channelId', async (req, res) => {
   const id = businessId(req);
   const business = store.getBusiness(id);
+  if (!adminAccessGate(req, res, business)) return;
   const channel = (business.channels || []).find((c) => c && c.id === req.params.channelId);
   if (!channel) return res.status(404).json({ error: 'Channel not found' });
   business.channels = (business.channels || []).filter((c) => c.id !== req.params.channelId);
