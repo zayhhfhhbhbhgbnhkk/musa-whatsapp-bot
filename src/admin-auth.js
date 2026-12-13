@@ -220,18 +220,51 @@ function hashSessionToken(token) {
   return crypto.createHash('sha256').update(String(token || '')).digest('hex');
 }
 
-function mintSession() {
+function mintSession(meta) {
   const data = loadAuth();
   const token = crypto.randomBytes(32).toString('hex');
   const now = Date.now();
+  // Firebase user sessions (2026-12-13): mintSession accepts an
+  // optional { uid, role } — stored on the session record so the
+  // caller can be resolved later. Admin (password-login) sessions
+  // pass nothing and keep uid/role null, exactly as before.
+  const m = (meta && typeof meta === 'object') ? meta : {};
   const session = {
     tokenHash: hashSessionToken(token),
+    uid: typeof m.uid === 'string' && m.uid ? m.uid : null,
+    role: typeof m.role === 'string' && m.role ? m.role : null,
     createdAt: new Date(now).toISOString(),
     expiresAt: new Date(now + SESSION_TTL_MS).toISOString(),
   };
   data.sessions.push(session);
   saveAuth(data);
   return { token, createdAt: session.createdAt, expiresAt: session.expiresAt };
+}
+
+// Session info for a platform token: null when unknown, revoked or
+// expired; otherwise { uid, role, isAdmin, expiresAt }. isAdmin is
+// true exactly when the session carries no uid — i.e. a super-admin
+// (password-login / private-link) session, never a Firebase user.
+function getSessionInfo(token) {
+  const session = verifySessionToken(token);
+  if (!session) return null;
+  return {
+    uid: session.uid || null,
+    role: session.role || null,
+    isAdmin: !session.uid,
+    expiresAt: session.expiresAt,
+  };
+}
+
+// Revoke every platform session carrying this Firebase uid (admin
+// user-revoke route). Returns how many sessions were removed.
+function revokeSessionsForUid(uid) {
+  if (!uid) return 0;
+  const data = loadAuth();
+  const before = data.sessions.length;
+  data.sessions = data.sessions.filter((s) => !s || s.uid !== uid);
+  if (data.sessions.length !== before) saveAuth(data);
+  return before - data.sessions.length;
 }
 
 // Verify a session token: returns the session record, or null when
@@ -342,6 +375,8 @@ module.exports = {
   verifyLogin,
   setLogin,
   mintSession,
+  getSessionInfo,
+  revokeSessionsForUid,
   verifySessionToken,
   revokeSession,
   revokeAllSessions,

@@ -32,6 +32,10 @@ function defaultBusiness(id) {
   return {
     id,
     name: '',
+    // Ownership (2026-12-13, Firebase auth): the Firebase uid of the
+    // user who created this business. null = legacy / super-admin
+    // created — owned by nobody, visible to the super-admin only.
+    ownerUid: null,
     phone: '', // the business's own WhatsApp number, entered at pairing time
     prompt: '',
     leadEmail: '',
@@ -159,6 +163,10 @@ function getBusiness(id) {
   // on every load but only writes when something actually migrated.
   const b = all[id];
   let migrated = false;
+  // Ownership (2026-12-13): businesses created before ownerUid
+  // existed get null (legacy / super-admin) — missing means null,
+  // and the file is only rewritten when something migrated.
+  if (!('ownerUid' in b)) { b.ownerUid = null; migrated = true; }
   if (!Array.isArray(b.doNotReply)) { b.doNotReply = []; migrated = true; }
   // Bulk safety (2026-12-12): businesses created before these fields
   // existed get the defaults — a missing field must never break the
