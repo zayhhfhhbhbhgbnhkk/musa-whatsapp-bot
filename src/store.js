@@ -114,6 +114,13 @@ function defaultBusiness(id) {
     // channelSentTo (2026-12-12): person digits -> true once the
     // channel invite was sent to them, so it is never sent twice.
     channelSentTo: {},
+    // Payment alert flow (2026-12-13, Worker D): the Brain-guided
+    // alerting rule the owner teaches in Settings — default OFF, so
+    // nothing in the flow happens unless the owner turns it on.
+    // enabled: forward payment proofs to the owner + deliver on their
+    // "done". deliveryMessage: the text sent to the customer when the
+    // owner confirms with no extra details ({name} = customer name).
+    alertFlow: { enabled: false, deliveryMessage: '' },
     // Device access (2026-12-13, Worker A): approved devices that
     // may use the admin-gated routes without the owner's activity
     // token — { deviceId, deviceName, label, status:
@@ -160,6 +167,14 @@ function getBusiness(id) {
   if (typeof b.bulkRestAfter !== 'number') { b.bulkRestAfter = 10; migrated = true; }
   if (typeof b.bulkRestSeconds !== 'number') { b.bulkRestSeconds = 90; migrated = true; }
   if (!b.bulkDailyCounts || typeof b.bulkDailyCounts !== 'object') { b.bulkDailyCounts = {}; migrated = true; }
+  // Payment alert flow (2026-12-13): businesses created before the
+  // rule existed get it OFF with no delivery message — the flow never
+  // turns itself on for an old business.
+  if (!b.alertFlow || typeof b.alertFlow !== 'object') { b.alertFlow = { enabled: false, deliveryMessage: '' }; migrated = true; }
+  else {
+    if (typeof b.alertFlow.enabled !== 'boolean') { b.alertFlow.enabled = false; migrated = true; }
+    if (typeof b.alertFlow.deliveryMessage !== 'string') { b.alertFlow.deliveryMessage = ''; migrated = true; }
+  }
   const seen = new Set(b.doNotReply.map((v) => String(v || '').replace(/\D/g, '')).filter(Boolean));
   if (Array.isArray(b.accounts)) {
     for (const a of b.accounts) {

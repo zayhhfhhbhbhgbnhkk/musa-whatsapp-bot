@@ -248,6 +248,7 @@ function parseLead(business, customerJid, text, opts) {
     price: findAgreedPrice(raw),
     rawText: raw,
     status: 'new',
+    paymentStatus: null, // payment proof flow (2026-12-13): null = no payment yet
     forwardedWhatsapp: false,
     forwardLog: [],
   };
@@ -405,4 +406,229 @@ async function confirmLead(business, leadId, sendFn) {
   return { lead: updated, whatsapp: result.whatsapp };
 }
 
-module.exports = { looksLikeLead, parseLead, captureAndForward, confirmLead, forwardLead, sendLeadWhatsapp, findAgreedPrice, extractWants, extractCustomerName, extractAddress, extractPhoneNumber, extractEmail, customerOnlyText, leadText, detectBusinessCategory, extractWebsiteType };
+// --- Payment proof flow (2026-12-13, Worker D) ----------------------
+// Brain-guided alerting: NOTHING in this flow happens unless the owner
+// taught the rule — business.alertFlow.enabled (Settings, "Payment
+// alert flow" section), default OFF. The Brain itself is untouched:
+// the rule lives next to the alert number it depends on (the same
+// Settings area that already teaches the bot where lead alerts go),
+// because free-text Brain-chat parsing of on/off + a delivery message
+// is unreliable and ai.js / Brain logic must stay identical.
+//
+// Flow: customer with an active lead/order sends a payment screenshot
+// (image) and/or a username, or types a payment-done text -> the bot
+// forwards it to the owner alert number -> the owner replies "done"
+// in that alert chat -> after a 10s gap the bot delivers to the
+// customer (the owner's extra text, else the taught delivery
+// message). Never auto-delivers without the owner's "done"; never
+// forwards a proof to anyone except the owner alert number.
+//
+// paymentStatus on the lead record: null (no payment) | 'received'
+// (proof arrived) | 'awaiting-confirmation' (forwarded to the owner,
+// waiting for their "done") | 'confirmed' (owner said done, delivery
+// pending) | 'delivered' | 'delivery-missing' (owner confirmed but
+// no delivery text exists anywhere).
+
+const PAYMENT_STATUS_LABELS = {
+  received: 'Payment received',
+  'awaiting-confirmation': 'Awaiting owner confirmation',
+  confirmed: 'Confirmed — delivery pending',
+  delivered: 'Delivered',
+  'delivery-missing': 'Delivery text missing',
+};
+function paymentStatusLabel(status) {
+  return PAYMENT_STATUS_LABELS[status] || '';
+}
+
+// Words that mark a caption / image description as a payment proof:
+// a receipt, a transfer, a mobile-wallet name. An image with none of
+// these is treated as an ordinary picture, not a payment.
+const PAYMENT_WORDS_RE = /(payment|paid|receipt|transaction|transfer|jazzcash|easypaisa|bank|sent (the )?money|paisa|paise|amount|rs\.?\s*\d|pkr|screenshot)/i;
+// A bare payment-done text: "done", "payment done", "paid", "payment
+// kar di / ho gaya", "transfer done", "paisa bhej diya". NOTE: "done"
+// alone is ALSO the order-confirmation word (see CONFIRMED_RE) — so a
+// done-text only counts as a payment when a confirmed order already
+// existed BEFORE this message (see classifyPaymentProof). A done-word
+// in a SHORT message counts on its own ("done", "ok done"); in a
+// longer message it needs a payment word too, so "website done hone
+// ke baad bhej dena" is not a payment. A false positive here only
+// forwards the customer's own words to the owner — no delivery ever
+// happens without the owner's "done".
+function looksLikePaymentDoneText(text) {
+  const t = String(text || '').trim();
+  if (!t || t.length > 200) return false;
+  if (!/\b(done|paid|complete|ho\s*gaya|kar\s*di(ya)?|bhej\s*di(ya)?|send\s*kar\s*di(ya)?)\b/i.test(t)) return false;
+  if (t.split(/\s+/).length <= 6) return true;
+  return /\b(payment|paisa|paise|transfer|jazzcash|easypaisa|amount)\b/i.test(t);
+}
+// A username the customer sends for the delivery: "@name", or a line
+// naming it ("username: foo", "my username is foo", "my id is foo").
+// A bare token with no @ and no "username" word is NOT treated as a
+// payment proof — it could just as well be the customer's name.
+const USERNAME_RE = /(?:^|\s)@([A-Za-z0-9._-]{3,32})\b|(?:username|user\s*name|my\s*id)\s*(?:is|:)?\s*([A-Za-z0-9._-]{3,32})/i;
+// The owner's confirmation: "done", case-insensitive, optionally
+// followed by extra text and/or a screenshot. Only the owner number
+// can confirm (see isOwnerJid).
+const OWNER_DONE_RE = /^\s*done\b/i;
+function ownerDoneDetails(text) {
+  const t = String(text || '');
+  if (!OWNER_DONE_RE.test(t)) return null;
+  return t.replace(/^\s*done\b[\s:,\-]*/i, '').trim();
+}
+function isOwnerDoneMessage(text) {
+  return OWNER_DONE_RE.test(String(text || ''));
+}
+
+// Is this sender the OWNER (the alert WhatsApp number in Settings)?
+// A phone-number chat matches by its own digits; a LID chat matches
+// by its mapped phone (business.lidToPhone). An unmapped LID can
+// never match — the owner confirms from the phone-number chat, or
+// maps the LID with /lid-phone first. No alert number set = no owner.
+function isOwnerJid(business, jid) {
+  const owner = String((business && business.leadWhatsapp) || '').replace(/\D/g, '');
+  if (!owner) return false;
+  const raw = String(jid || '');
+  if (raw.endsWith('@s.whatsapp.net')) return raw.split('@')[0].replace(/\D/g, '') === owner;
+  if (raw.endsWith('@lid')) {
+    const mapped = business && business.lidToPhone && business.lidToPhone[raw.split('@')[0]];
+    return String(mapped || '').replace(/\D/g, '') === owner;
+  }
+  return false;
+}
+
+function ownerAlertJid(business) {
+  const owner = String((business && business.leadWhatsapp) || '').replace(/\D/g, '');
+  return owner ? owner + '@s.whatsapp.net' : null;
+}
+
+function alertFlowEnabled(business) {
+  return !!(business && business.alertFlow && business.alertFlow.enabled === true);
+}
+
+function alertFlowDeliveryMessage(business) {
+  const m = business && business.alertFlow && business.alertFlow.deliveryMessage;
+  return typeof m === 'string' ? m.trim() : '';
+}
+
+// The customer's ACTIVE lead/order: the most recent lead for this
+// sender that is not already delivered. Matched by rawJid first (the
+// exact chat the message came from — a LID lead is matched by rawJid,
+// never by customerNumber, since two unmapped LID customers both
+// carry an empty customerNumber), then by the customerNumber digits.
+// A lead older than 30 days is not an active order any more — the
+// customer would have to confirm a fresh order first.
+const ACTIVE_LEAD_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+function findActiveLeadForSender(businessId, fromJid) {
+  const all = store.listLeads(businessId) || [];
+  const now = Date.now();
+  const digits = String(fromJid || '').split('@')[0].replace(/\D/g, '');
+  const candidates = all.filter((l) => {
+    if (!l || l.paymentStatus === 'delivered') return false;
+    if (l.createdAt && now - Date.parse(l.createdAt) > ACTIVE_LEAD_WINDOW_MS) return false;
+    if (l.rawJid && l.rawJid === fromJid) return true;
+    if (digits && String(l.customerNumber || '').replace(/\D/g, '') === digits) return true;
+    return false;
+  });
+  candidates.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  return candidates[0] || null;
+}
+
+// The most recent payment still waiting for the owner's "done" —
+// across all customers of this business. The owner's "done" always
+// confirms THIS one (see confirmPendingPayment).
+function findPendingPayment(businessId) {
+  const all = (store.listLeads(businessId) || []).filter((l) => l && l.paymentStatus === 'awaiting-confirmation');
+  all.sort((a, b) => String(b.paymentAt || b.createdAt).localeCompare(String(a.paymentAt || a.createdAt)));
+  return all[0] || null;
+}
+
+// Is this message a payment proof? Returns null, or
+// { kind: 'screenshot' | 'text' | 'username', note }.
+//   - image: a payment proof when the order already exists (the lead
+//     is confirmed / already alerted — past the "what do you want"
+//     stage, a picture is the payment screenshot) OR the caption /
+//     image description carries a payment word. Before confirmation
+//     a picture with no payment hint is an ordinary product photo.
+//   - "done"-like text: a payment ONLY when a confirmed order already
+//     existed before this message — otherwise it is the order
+//     confirmation itself, not a payment.
+//   - username: an @name or an explicit "username: ..." line, with an
+//     active lead. A bare token is not enough (see USERNAME_RE).
+function classifyPaymentProof(opts) {
+  const o = opts || {};
+  const text = String(o.text || '');
+  const lead = o.lead || null;
+  if (!lead) return null;
+  const orderExists = lead.status === 'confirmed' || lead.forwardedWhatsapp === true;
+  if (o.hasImage) {
+    if (orderExists || PAYMENT_WORDS_RE.test(text)) return { kind: 'screenshot', note: text };
+    return null;
+  }
+  if (looksLikePaymentDoneText(text) && o.hadConfirmedLead) return { kind: 'text', note: text.trim() };  const um = text.match(USERNAME_RE);
+  if (um) return { kind: 'username', note: (um[1] || um[2] || '').trim() };
+  return null;
+}
+
+// The owner alert for a payment proof — SHORT, like the lead alert:
+// who it is from, what they want, the agreed price, and the proof
+// itself (username / text). The image rides as the message media with
+// this text as its caption. The owner replies "done" (optionally with
+// delivery details after it) to confirm.
+function paymentAlertText(business, lead, proof) {
+  const lines = [`Payment received — ${lead.businessName || (business && business.name) || ''}`];
+  lines.push(`Name: ${lead.customerName || '—'}`);
+  if (lead.numberIsLid && !lead.customerNumber) lines.push('Number: (WhatsApp ID only — ask the customer for their number)');
+  else lines.push(`Number: ${lead.customerNumber || '—'}`);
+  lines.push(`Wants: ${lead.wants || '—'}`);
+  if (lead.price) lines.push(`Price: ${lead.price}`);
+  if (proof && proof.kind === 'screenshot') lines.push('Proof: payment screenshot (attached)');
+  if (proof && proof.kind === 'text') lines.push(`Customer wrote: ${proof.note || ''}`.trim());
+  if (proof && proof.kind === 'username') lines.push(`Username: ${proof.note || ''}`.trim());
+  lines.push(`Received: ${lead.paymentAt || new Date().toISOString()}`);
+  lines.push('Reply "done" to confirm delivery. Add the delivery details after done and I will send those to the customer instead.');
+  return lines.join('\n');
+}
+
+// Delivery text for a confirmed payment, in priority order: the
+// owner's extra text after "done" first, else the Brain-taught
+// delivery message from Settings ({name} becomes the customer's
+// name). Empty when neither exists — then nothing is delivered and
+// the owner is asked for the text instead.
+function resolveDeliveryText(business, lead) {
+  const ownerNote = String((lead && lead.ownerNote) || '').trim();
+  if (ownerNote) return ownerNote;
+  const taught = alertFlowDeliveryMessage(business);
+  if (!taught) return '';
+  return taught.replace(/\{name\}/gi, String((lead && lead.customerName) || 'customer').trim() || 'customer');
+}
+
+function recordPaymentReceived(businessId, leadId, proof) {
+  return store.updateLead(businessId, leadId, {
+    paymentStatus: 'received',
+    paymentAt: new Date().toISOString(),
+    paymentKind: proof ? proof.kind : null,
+    paymentText: proof && proof.note ? String(proof.note).slice(0, 500) : '',
+  });
+}
+
+function markPaymentForwarded(businessId, leadId) {
+  return store.updateLead(businessId, leadId, { paymentStatus: 'awaiting-confirmation' });
+}
+
+function markPaymentConfirmed(businessId, leadId, ownerNote) {
+  return store.updateLead(businessId, leadId, {
+    paymentStatus: 'confirmed',
+    paymentConfirmedAt: new Date().toISOString(),
+    ownerNote: String(ownerNote || '').trim(),
+  });
+}
+
+function markPaymentDelivered(businessId, leadId) {
+  return store.updateLead(businessId, leadId, { paymentStatus: 'delivered', deliveredAt: new Date().toISOString() });
+}
+
+function markPaymentDeliveryMissing(businessId, leadId) {
+  return store.updateLead(businessId, leadId, { paymentStatus: 'delivery-missing' });
+}
+
+module.exports = { looksLikeLead, parseLead, captureAndForward, confirmLead, forwardLead, sendLeadWhatsapp, findAgreedPrice, extractWants, extractCustomerName, extractAddress, extractPhoneNumber, extractEmail, customerOnlyText, leadText, detectBusinessCategory, extractWebsiteType, paymentStatusLabel, PAYMENT_STATUS_LABELS, looksLikePaymentDoneText, USERNAME_RE, isOwnerDoneMessage, ownerDoneDetails, isOwnerJid, ownerAlertJid, alertFlowEnabled, alertFlowDeliveryMessage, ACTIVE_LEAD_WINDOW_MS, findActiveLeadForSender, findPendingPayment, classifyPaymentProof, paymentAlertText, resolveDeliveryText, recordPaymentReceived, markPaymentForwarded, markPaymentConfirmed, markPaymentDelivered, markPaymentDeliveryMissing };

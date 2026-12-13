@@ -55,6 +55,34 @@ const reconnectAttempts = new Map(); // sessionKey -> consecutive attempts
 // tap, and is allowed.
 const pairingInFlight = new Map();
 
+// --- QR code linking (2026-12-13, Zaib: Connect must offer BOTH QR
+// code AND pairing code) ---
+// Baileys emits a `qr` string in connection.update when a socket starts
+// without a pairing code. The latest QR per business is held here, in
+// memory only — QR strings are short-lived (Baileys re-emits a fresh
+// one when the old one expires) so nothing is persisted to disk.
+// Keyed by businessId (the GET /qr endpoint carries no phone).
+// Cleared the moment the socket connects (open) or dies (close), and
+// whenever a new socket starts, so a stale QR can never be shown.
+const qrStore = new Map(); // businessId -> { qr, phone, updatedAt }
+const QR_MAX_AGE_MS = 90 * 1000; // a QR Baileys has not refreshed in 90s is dead
+function setQr(businessId, phone, qr) {
+  if (!qr) return;
+  qrStore.set(String(businessId), { qr: String(qr), phone: String(phone || '').replace(/\D/g, ''), updatedAt: new Date().toISOString() });
+}
+function clearQr(businessId) {
+  qrStore.delete(String(businessId));
+}
+function getQr(businessId) {
+  const entry = qrStore.get(String(businessId));
+  if (!entry) return null;
+  if (Date.now() - Date.parse(entry.updatedAt) > QR_MAX_AGE_MS) {
+    qrStore.delete(String(businessId));
+    return null;
+  }
+  return entry;
+}
+
 function clearReconnect(businessId, phone) {
   const key = sessionKey(businessId, resolveAccountPhone(businessId, phone));
   const t = reconnectTimers.get(key);
@@ -725,6 +753,8 @@ function endPreviousSocket(businessId, phone) {
 }
 
 async function startSocket(businessId, phone) {
+  // A new socket invalidates any QR the previous socket emitted.
+  clearQr(businessId);
   const clean = String(phone || '').replace(/\D/g, '');
   const { state, saveCreds } = await useMultiFileAuthState(resolveAuthDir(businessId, clean));
   const { version } = await fetchLatestBaileysVersion();
@@ -952,6 +982,7 @@ async function requestPairingCode(businessId, phoneNumber) {
     try { sock.ev.removeAllListeners('connection.update'); } catch (_) {}
     try { sock.end(undefined); } catch (_) {}
     sessions.delete(sessionKey(businessId, clean));
+    clearQr(businessId);
     wipeAccountAuthDir(businessId, clean);
     if (verdict.state === 'rejected' && (verdict.code === '429' || /rate|overlimit/i.test(verdict.text))) {
       // Lockout is recorded for THIS phone only — a different number is
@@ -991,12 +1022,105 @@ async function requestPairingCode(businessId, phoneNumber) {
   }
 }
 
+// --- QR-code linking (2026-12-13, Zaib) ---
+// Same session restore as pairing, minus the code request: start a
+// socket for this number WITHOUT calling requestPairingCode(), so
+// Baileys emits a `qr` in connection.update (captured by
+// attachHandlers into the QR store). Scanning it on the phone links
+// the device through the SAME auth dir / session restore as pairing —
+// there is no separate auth path. The phone number is still required:
+// it keys the per-account auth dir, exactly as in pairing. A stale
+// stored-linked flag for THIS number is cleared first, and a stale
+// identity is wiped first, for the same reasons as in
+// requestPairingCode — an unregistered leftover kills the connection
+// with 428 before any QR is ever emitted. Resolves once the first QR
+// arrives ({ started: true }) or the socket opens straight away
+// ({ linked: true }, registered creds survived). Rejects when the
+// socket closes before either happens, or after 30s without a QR.
+async function requestQrCode(businessId, phoneNumber) {
+  const clean = String(phoneNumber || '').replace(/\D/g, '');
+  if (!clean || clean.length < 10 || clean.length > 15) throw new Error('phone number must be 10-15 digits');
+  const business = store.getBusiness(businessId);
+  if (isLiveLinked(businessId, clean)) {
+    const err = new Error('WhatsApp number ' + clean + ' is already linked for this business. Disconnect that number first to link a different number.');
+    err.status = 409;
+    throw err;
+  }
+  const existingAccount = accountFor(business, clean);
+  if (existingAccount && existingAccount.linked === true) {
+    setAccountLinked(business, clean, false);
+    store.saveBusiness(business);
+  }
+  if (pairingInFlight.has(sessionKey(businessId, clean))) {
+    const err = new Error('A link is already being started for this number — please wait for it instead of starting another one.');
+    err.status = 409;
+    err.code = 'PAIRING_IN_PROGRESS';
+    throw err;
+  }
+  pairingInFlight.set(sessionKey(businessId, clean), { phone: clean, startedAt: Date.now() });
+  try {
+    ensureAccount(business, clean);
+    store.saveBusiness(business);
+    clearReconnect(businessId, clean);
+    reconnectAttempts.delete(sessionKey(businessId, clean));
+    endPreviousSocket(businessId, clean);
+    clearQr(businessId);
+    wipeAccountAuthDir(businessId, clean);
+    const sock = await startSocket(businessId, clean);
+    const outcome = await new Promise((resolve, reject) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          reject(new Error('WhatsApp did not show a QR code in time — please try again.'));
+        }
+      }, 30000);
+      const onUpdate = (update) => {
+        if (settled) return;
+        if (update.qr) {
+          settled = true;
+          clearTimeout(timer);
+          sock.ev.off('connection.update', onUpdate);
+          resolve({ qr: update.qr });
+        } else if (update.connection === 'open') {
+          settled = true;
+          clearTimeout(timer);
+          sock.ev.off('connection.update', onUpdate);
+          resolve({ linked: true });
+        } else if (update.connection === 'close') {
+          settled = true;
+          clearTimeout(timer);
+          sock.ev.off('connection.update', onUpdate);
+          const err = update.lastDisconnect && update.lastDisconnect.error;
+          const statusCode = err && err.output ? err.output.statusCode : undefined;
+          if (statusCode === DisconnectReason.loggedOut) {
+            reject(new Error('WhatsApp rejected the saved login session (logged out). The saved session has been cleared — tap "Show QR code" again for a fresh QR code.'));
+          } else {
+            reject(new Error((err && err.message) || 'Connection closed'));
+          }
+        }
+      };
+      sock.ev.on('connection.update', onUpdate);
+    });
+    if (outcome.qr) setQr(businessId, clean, outcome.qr);
+    sessions.set(sessionKey(businessId, clean), { businessId, phone: clean, sock, status: outcome.linked ? 'linked' : 'waiting-qr', connected: outcome.linked === true, pairingCode: null, pairingExpiresAt: null });
+    return { started: true, linked: outcome.linked === true };
+  } finally {
+    pairingInFlight.delete(sessionKey(businessId, clean));
+  }
+}
+
 function attachHandlers(businessId, phone, sock) {
   const clean = String(phone || '').replace(/\D/g, '');
   sock.ev.on('connection.update', (update) => {
     const { connection, lastDisconnect } = update;
+    // QR capture (2026-12-13): Baileys emits the QR string here when
+    // the socket starts without a pairing code. Each new `qr` event
+    // replaces the stored one, so an expired QR is never served.
+    if (update.qr) setQr(businessId, clean, update.qr);
     const session = getSession(businessId, clean);
     if (connection === 'open') {
+      clearQr(businessId);
       console.log('WhatsApp connected for', businessId, clean);
       activity.recordActivity(businessId, { type: 'connect', phone: clean });
       reconnectAttempts.delete(sessionKey(businessId, clean));
@@ -1027,6 +1151,8 @@ function attachHandlers(businessId, phone, sock) {
       activity.recordActivity(businessId, { type: 'disconnect', code: code === undefined ? null : code, phone: clean, detail: code === DisconnectReason.connectionReplaced ? 'connection replaced (440) — another device/session holds this number, reconnecting slowly' : undefined });
       // The socket is dead from here on, whatever the stored status was.
       session.connected = false;
+      // A dead socket's QR is dead too — the endpoint goes back to 404.
+      clearQr(businessId);
       if (code === DisconnectReason.loggedOut) {
         // Logged out: this identity is dead. Clear the session AND wipe
         // the stored auth state so the next pairing attempt starts clean
@@ -1438,6 +1564,10 @@ async function handleIncoming(businessId, phone, sock, msg) {
     || msg.message.imageMessage?.caption
     || msg.message.videoMessage?.caption
     || '';
+  // The customer's / owner's OWN words, before Gemini rewords media
+  // into a description — the owner confirmation ("done", possibly as
+  // an image caption) is matched against this, not the description.
+  const rawText = text;
   const hasMedia = !!(msg.message.imageMessage || msg.message.videoMessage || msg.message.audioMessage);
   if (hasMedia) {
     const understood = await understandCustomerMedia(msg);
@@ -1503,6 +1633,14 @@ async function handleIncoming(businessId, phone, sock, msg) {
   // Where the reply goes: the phone-number chat when the number is
   // known, otherwise the LID as before.
   const replyJid = replyJidFor(business, fromJid);
+  // Owner confirmation (payment proof flow, 2026-12-13): a "done"
+  // from the owner number in the alert chat confirms the most recent
+  // pending payment and delivers it — it is NOT a customer message,
+  // so it gets no brain reply, no typing, no lead capture. Matched
+  // against the owner's own words (rawText), so a "done" caption on
+  // a screenshot counts too. A "done" from anyone else falls through
+  // to the normal path below.
+  if (await handleOwnerConfirmation(businessId, clean, sock, business, fromJid, msg, rawText)) return;
   // The bot has read the message; now it types — for at least 15
   // seconds before the reply goes out (Zaib, 2026-11-22 21:54 PKT).
   const typing = await beginTypingAfterReadPause(sock, replyJid, arrivedAt);
@@ -1720,6 +1858,12 @@ async function handleIncoming(businessId, phone, sock, msg) {
   // is forwarded to the owner as a SHORT lead (name, number, wants,
   // address, agreed price — see leads.parseLead / leadText), not the
   // full chat. Anything else still uses the normal lead capture below.
+  // Whether a confirmed order already existed BEFORE this message:
+  // a bare "done" only counts as a payment proof when it did —
+  // otherwise this very message IS the order confirmation, not a
+  // payment (see leads.classifyPaymentProof).
+  const priorActiveLead = leads.findActiveLeadForSender(businessId, fromJid);
+  const hadConfirmedLead = !!(priorActiveLead && (priorActiveLead.status === 'confirmed' || priorActiveLead.forwardedWhatsapp === true));
   if (isConfirmedOrder(text, reply.text, history)) {
     if (!TEAM_LINE_RE.test(reply.text)) {
       try { await sendText(businessId, replyJid, teamLineFor(ai.detectLanguage(text)), clean); } catch (e) { console.error('team line send failed:', e && e.message); }
@@ -1732,6 +1876,16 @@ async function handleIncoming(businessId, phone, sock, msg) {
     // save the lead so nothing is lost, but send no alert.
     await leads.captureAndForward(business, fromJid, text, (bid, jid, t) => sendText(bid, jid, t, clean), { displayName, isLid, forward: false });
   }
+
+  // Payment proof forwarding (2026-12-13, Worker D): a screenshot /
+  // username / payment-done text from a customer with an active lead
+  // goes to the owner alert number — but ONLY when the Brain rule is
+  // enabled in Settings (default OFF). Runs after the reply and the
+  // lead capture above, like the lead alert itself, and never throws
+  // into the reply path.
+  try {
+    await handleCustomerPaymentProof(businessId, clean, business, fromJid, msg, text, hasMedia, hadConfirmedLead);
+  } catch (e) { console.error('Customer payment proof handling failed:', (e && e.message) || e); }
 }
 
 // LIVE link check — the ONLY thing the board's status display and the
@@ -1875,6 +2029,198 @@ async function sendTextViaAny(businessId, jid, text, preferredPhone) {
   throw lastError;
 }
 
+// Image twin of sendTextViaAny (2026-12-13, Worker D — payment proof
+// forwarding): send a picture with a caption via ANY live-linked
+// account, same candidate order (preferred first, then primary, then
+// the rest in accounts[] order) and the same bad-request alternate-
+// addressing retry. A failed candidate never throws a raw Baileys
+// error — it is recorded and the next candidate is tried; only when
+// every candidate fails does the last error surface.
+async function sendImageViaAny(businessId, jid, buffer, caption, mimetype, preferredPhone) {
+  const ordered = [];
+  const add = (phone) => {
+    const clean = String(phone || '').replace(/\D/g, '');
+    if (!clean || ordered.includes(clean)) return;
+    if (isLiveLinked(businessId, clean)) ordered.push(clean);
+  };
+  add(preferredPhone);
+  let business = null;
+  try { business = store.getBusiness(businessId); } catch (_) { business = null; }
+  if (business) {
+    const accounts = ensureAccounts(business);
+    if (accounts.length) add(accounts[0].phone);
+    for (const a of accounts) add(a.phone);
+  } else {
+    add(resolveAccountPhone(businessId));
+  }
+  if (!ordered.length) throw new Error('WhatsApp not linked for this business');
+  let lastError = null;
+  for (const phone of ordered) {
+    try {
+      const session = getSession(businessId, phone);
+      const content = { image: buffer, caption };
+      if (mimetype) content.mimetype = mimetype;
+      const sent = await session.sock.sendMessage(jid, content);
+      return { phone, id: (sent && sent.key && sent.key.id) || null };
+    } catch (e) {
+      lastError = e;
+      console.error('Image send failed via', phone, '— trying next linked number:', (e && e.message) || e);
+    }
+  }
+  if (isBadRequestError(lastError)) {
+    const altJid = alternateJidFor(business, jid);
+    if (altJid) {
+      const via = ordered[0];
+      console.error('Image send bad-request on ' + jid + ' — trying alternate address ' + altJid + ' via ' + via);
+      const session = getSession(businessId, via);
+      const content = { image: buffer, caption };
+      if (mimetype) content.mimetype = mimetype;
+      const sent = await session.sock.sendMessage(altJid, content);
+      console.log('Image sent via ' + via + ' to ' + altJid);
+      return { phone: via, id: (sent && sent.key && sent.key.id) || null };
+    }
+  }
+  throw lastError;
+}
+
+// --- Payment proof flow (2026-12-13, Worker D) ----------------------
+// See src/leads.js for the rules. The gap between the owner's "done"
+// and the delivery to the customer: 10 seconds, with the typing
+// indicator showing to the customer while it runs.
+const PAYMENT_DELIVERY_GAP_MS = 10000;
+
+// Handle one owner "done" message in the alert chat: confirm the most
+// recent payment awaiting confirmation and deliver it to the customer
+// after the gap. Returns true when the message was handled here (the
+// caller must NOT brain-reply to it), false when it is an ordinary
+// message that keeps the normal path. Only the owner number can
+// confirm — a "done" from anyone else falls through untouched.
+async function handleOwnerConfirmation(businessId, clean, sock, business, fromJid, msg, text) {
+  if (!leads.isOwnerJid(business, fromJid)) return false;
+  if (!leads.isOwnerDoneMessage(text)) return false;
+  const ownerDigits = String(business.leadWhatsapp || '').replace(/\D/g, '');
+  const pending = leads.findPendingPayment(businessId);
+  if (!pending) {
+    // The owner said "done" but no payment is waiting — say so
+    // plainly in the same chat instead of brain-replying as if they
+    // were a customer.
+    try { await sock.sendMessage(fromJid, { text: 'No payment is waiting for confirmation right now.' }); } catch (e) { console.error('owner no-pending reply failed:', (e && e.message) || e); }
+    activity.recordActivity(businessId, { type: 'payment', step: 'confirm-no-pending', by: ownerDigits });
+    return true;
+  }
+  const ownerNote = leads.ownerDoneDetails(text);
+  // The owner's screenshot (if any) rides with the delivery.
+  let ownerImage = null;
+  if (msg.message && msg.message.imageMessage) {
+    try {
+      const buf = await downloadMediaMessage(msg, 'buffer', {}, { logger: pino({ level: 'silent' }) });
+      ownerImage = { buffer: buf, mimetype: msg.message.imageMessage.mimetype || '' };
+    } catch (e) {
+      console.error('Owner confirmation screenshot download failed — delivering text only:', (e && e.message) || e);
+    }
+  }
+  leads.markPaymentConfirmed(businessId, pending.id, ownerNote);
+  activity.recordActivity(businessId, { type: 'payment', step: 'confirmed', leadId: pending.id, by: ownerDigits, name: pending.customerName || '' });
+  console.log('Payment confirmed by owner for lead', pending.id, '(customer', pending.customerNumber || pending.rawJid, ') — delivering in 10s');
+  // 10-second gap, typing indicator showing to the customer.
+  const customerJid = replyJidFor(business, pending.rawJid);
+  const stopTyping = startTyping(sock, customerJid);
+  try { await sleep(PAYMENT_DELIVERY_GAP_MS); } finally { stopTyping(); }
+  const deliveryText = leads.resolveDeliveryText(business, pending);
+  if (!deliveryText && !ownerImage) {
+    // Neither the owner's "done" nor the taught message has delivery
+    // text — do NOT deliver. Tell the owner in the alert chat and
+    // leave the payment waiting for their text (a later "done" with
+    // details retries it).
+    leads.markPaymentDeliveryMissing(businessId, pending.id);
+    activity.recordActivity(businessId, { type: 'payment', step: 'delivery-missing', leadId: pending.id });
+    console.log('Delivery text missing for lead', pending.id, '— asking the owner for it');
+    try {
+      await sock.sendMessage(fromJid, { text: `Delivery text is missing for ${pending.customerName || 'this customer'} (${pending.customerNumber || 'number not known'}) — I have nothing to send them. Reply "done" again with the delivery details (account / subscription) and I will send those.` });
+    } catch (e) { console.error('owner delivery-missing reply failed:', (e && e.message) || e); }
+    return true;
+  }
+  try {
+    if (ownerImage) {
+      await sendImageViaAny(businessId, customerJid, ownerImage.buffer, deliveryText || 'Your delivery is here.', ownerImage.mimetype || undefined, clean);
+    } else {
+      await sendTextViaAny(businessId, customerJid, deliveryText, clean);
+    }
+  } catch (e) {
+    // Delivery failed — the payment stays awaiting confirmation, so a
+    // later "done" retries it (the owner's note is saved on the lead).
+    leads.markPaymentForwarded(businessId, pending.id);
+    activity.recordActivity(businessId, { type: 'payment', step: 'delivery-failed', leadId: pending.id, error: String((e && e.message) || e).slice(0, 120) });
+    console.error('Delivery failed for lead', pending.id, '— payment stays awaiting confirmation:', (e && e.message) || e);
+    try {
+      await sock.sendMessage(fromJid, { text: `Delivery to ${pending.customerName || 'the customer'} failed (${String((e && e.message) || e).slice(0, 100)}). The payment is still waiting — reply "done" again to retry.` });
+    } catch (_) {}
+    return true;
+  }
+  leads.markPaymentDelivered(businessId, pending.id);
+  activity.recordActivity(businessId, { type: 'payment', step: 'delivered', leadId: pending.id, to: customerJid });
+  console.log('Delivery sent to', customerJid, 'for lead', pending.id);
+  try {
+    await sock.sendMessage(fromJid, { text: `Delivered to ${pending.customerName || 'the customer'} (${pending.customerNumber || 'number not known'}).` });
+  } catch (e) { console.error('owner delivered reply failed:', (e && e.message) || e); }
+  return true;
+}
+
+// Handle one customer payment proof: record it on their active lead
+// and forward it to the owner alert number. Returns true when a proof
+// was found and handled. Runs AFTER the normal brain reply + lead
+// capture, like the lead alert itself — the customer still gets their
+// normal reply. Nothing happens when the Brain rule is OFF, when the
+// sender has no active lead/order, or when the message is not a proof
+// (then it was just an ordinary message).
+async function handleCustomerPaymentProof(businessId, clean, business, fromJid, msg, text, hasMedia, hadConfirmedLead) {
+  if (!leads.alertFlowEnabled(business)) return false;
+  const lead = leads.findActiveLeadForSender(businessId, fromJid);
+  if (!lead) return false;
+  const proof = leads.classifyPaymentProof({
+    text,
+    hasImage: !!(msg.message && msg.message.imageMessage),
+    lead,
+    hadConfirmedLead,
+  });
+  if (!proof) return false;
+  const ownerJid = leads.ownerAlertJid(business);
+  if (!ownerJid) {
+    console.error('Payment proof received for lead', lead.id, 'but no alert WhatsApp number is set — proof not forwarded');
+    activity.recordActivity(businessId, { type: 'payment', step: 'forward-failed', leadId: lead.id, error: 'no alert WhatsApp number set' });
+    leads.recordPaymentReceived(businessId, lead.id, proof);
+    return true;
+  }
+  leads.recordPaymentReceived(businessId, lead.id, proof);
+  activity.recordActivity(businessId, { type: 'payment', step: 'received', leadId: lead.id, from: fromJid, name: lead.customerName || '', kind: proof.kind });
+  console.log('Payment proof received from', fromJid, 'kind', proof.kind, 'for lead', lead.id, '— forwarding to owner', ownerJid);
+  const caption = leads.paymentAlertText(business, { ...lead, paymentAt: new Date().toISOString() }, proof);
+  try {
+    if (proof.kind === 'screenshot') {
+      let buf = null;
+      try {
+        buf = await downloadMediaMessage(msg, 'buffer', {}, { logger: pino({ level: 'silent' }) });
+      } catch (e) {
+        console.error('Payment screenshot download failed — forwarding text alert instead:', (e && e.message) || e);
+      }
+      if (buf) {
+        await sendImageViaAny(businessId, ownerJid, buf, caption, (msg.message.imageMessage && msg.message.imageMessage.mimetype) || undefined, clean);
+      } else {
+        await sendTextViaAny(businessId, ownerJid, caption + '\n(The screenshot could not be downloaded — ask the customer to send it again.)', clean);
+      }
+    } else {
+      await sendTextViaAny(businessId, ownerJid, caption, clean);
+    }
+  } catch (e) {
+    activity.recordActivity(businessId, { type: 'payment', step: 'forward-failed', leadId: lead.id, error: String((e && e.message) || e).slice(0, 120) });
+    console.error('Payment proof forward to owner failed for lead', lead.id, '(payment stays received):', (e && e.message) || e);
+    return true;
+  }
+  leads.markPaymentForwarded(businessId, lead.id);
+  activity.recordActivity(businessId, { type: 'payment', step: 'forwarded', leadId: lead.id, to: ownerJid });
+  return true;
+}
+
 async function disconnect(businessId, phone) {
   // Clear the stored linked flag FIRST, before touching the socket:
   // the board must never keep saying "already linked" for a dead
@@ -1904,6 +2250,7 @@ async function disconnect(businessId, phone) {
   clearReconnect(businessId, target);
   pairingInFlight.delete(sessionKey(businessId, target));
   reconnectAttempts.delete(sessionKey(businessId, target));
+  clearQr(businessId);
   const session = getSession(businessId, target);
   if (session.sock) {
     try { session.sock.ev.removeAllListeners('connection.update'); } catch (_) {}
@@ -1957,4 +2304,4 @@ async function removeAccount(businessId, phone) {
   return clean;
 }
 
-module.exports = { requestPairingCode, getSession, sendText, sendTextViaAny, disconnect, removeAccount, pairingVerdictFromFrame, handleIncoming, globalDoNotReply, humanDelayMs, sendHumanLike, startTyping, beginTypingAfterReadPause, waitForMinTyping, READ_PAUSE_MS, MIN_TYPING_MS, MAX_REPLY_WAIT_MS, normalizeReplyDelay, replyDelayMs, MAX_REPLY_DELAY_MS, receiptStatusName, replyJidFor, alternateJidFor, isConfirmedOrder, teamLineFor, findAgreedPrice, isLiveLinked, liveSenderPhones, restoreLinkedSessions, scheduleReconnect, markSocketDead, isConnectionDeadError, isBadRequestError, isBaileysSendRetryError, endPreviousSocket, waitForLiveSocket, reconnectDelayMs, checkSocketLiveness, clearReconnect, sessions, reconnectAttempts, reconnectTimers, pairingInFlight, resetBrokenSession, wrapDecryptForSessionReset, sessionIdForJid, SESSION_RESET_MIN_GAP_MS, lastSessionReset, sessionKey, authDir, resolveAuthDir, wipeAccountAuthDir, ensureAccounts, accountFor, ensureAccount, primaryPhone, setAccountLinked, syncPrimaryLinkFields, resolveAccountPhone, recordLogout, accountStatus, accountsStatus, restorableAccounts, attachHandlers, isRegistered };
+module.exports = { requestPairingCode, requestQrCode, getQr, setQr, clearQr, getSession, sendText, sendTextViaAny, sendImageViaAny, PAYMENT_DELIVERY_GAP_MS, disconnect, removeAccount, pairingVerdictFromFrame, handleIncoming, globalDoNotReply, humanDelayMs, sendHumanLike, startTyping, beginTypingAfterReadPause, waitForMinTyping, READ_PAUSE_MS, MIN_TYPING_MS, MAX_REPLY_WAIT_MS, normalizeReplyDelay, replyDelayMs, MAX_REPLY_DELAY_MS, receiptStatusName, replyJidFor, alternateJidFor, isConfirmedOrder, teamLineFor, findAgreedPrice, isLiveLinked, liveSenderPhones, restoreLinkedSessions, scheduleReconnect, markSocketDead, isConnectionDeadError, isBadRequestError, isBaileysSendRetryError, endPreviousSocket, waitForLiveSocket, reconnectDelayMs, checkSocketLiveness, clearReconnect, sessions, reconnectAttempts, reconnectTimers, pairingInFlight, resetBrokenSession, wrapDecryptForSessionReset, sessionIdForJid, SESSION_RESET_MIN_GAP_MS, lastSessionReset, sessionKey, authDir, resolveAuthDir, wipeAccountAuthDir, ensureAccounts, accountFor, ensureAccount, primaryPhone, setAccountLinked, syncPrimaryLinkFields, resolveAccountPhone, recordLogout, accountStatus, accountsStatus, restorableAccounts, attachHandlers, isRegistered };
