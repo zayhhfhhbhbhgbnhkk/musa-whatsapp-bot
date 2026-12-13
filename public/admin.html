@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
 <title>Musa WhatsApp Bot Platform — Admin Panel</title>
-<link rel="stylesheet" href="/style.css?v=20261214">
+<link rel="stylesheet" href="/style.css?v=20261215">
 </head>
 <body>
 <header class="topbar">
@@ -26,6 +26,7 @@
   <nav class="drawer-nav">
     <a href="#dashboardSection" data-section="dashboardSection"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>Dashboard</a>
     <a href="#usersSection" data-section="usersSection"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>Users</a>
+    <a href="#accessUsersSection" data-section="accessUsersSection"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>Users &amp; access</a>
     <a href="#drawerAddBlock" data-action="add-number"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>Add Number</a>
     <a href="#bulkSection" data-section="bulkSection"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg>Bulk campaigns</a>
     <a href="#adminLeadsSection" data-section="adminLeadsSection"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>Upload leads</a>
@@ -90,6 +91,17 @@
           <div id="otherUserList"><p class="empty-note">No other users.</p></div>
         </div>
       </div>
+    </section>
+
+    <section class="card" id="accessUsersSection" hidden>
+      <div class="card-head">
+        <span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
+        <h2>Users &amp; access</h2>
+        <button class="small secondary" type="button" onclick="loadAccessUsers()">Refresh</button>
+      </div>
+      <p class="muted section-note">Devices that asked to open this admin panel. Approve a device and it can use the panel without the private link. Revoke takes that access away.</p>
+      <p id="accessUsersCounts">Total users: 0 — approved 0 · pending 0 · denied 0</p>
+      <div id="accessUsersList"><p class="empty-note">No users yet.</p></div>
     </section>
 
     <section class="card" id="botChatsSection" hidden>
@@ -163,6 +175,32 @@
   </div>
 </main>
 
+<div id="accessGate" hidden style="max-width:720px;margin:0 auto;padding:16px 16px 40px">
+  <div class="card">
+    <div class="card-head">
+      <span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
+      <h2>Request access</h2>
+    </div>
+    <p class="muted section-note">This admin panel is private. Request access and the owner can approve this device — once approved, this device opens the panel without the private link.</p>
+    <div id="accessGateChecking"><p class="empty-note">Checking access…</p></div>
+    <div id="accessGateForm" hidden>
+      <label for="accessLabel">Device name</label>
+      <input id="accessLabel" autocomplete="off" maxlength="80" placeholder="e.g. Chrome on Android">
+      <p class="muted" id="accessGateError"></p>
+      <button type="button" id="accessRequestBtn" onclick="submitAccessRequest()">Request access</button>
+    </div>
+    <div id="accessGateWaiting" hidden>
+      <p><b>Waiting for admin approval</b></p>
+      <p class="muted">Your request was sent. This page checks every 10 seconds and opens automatically once the admin approves it.</p>
+    </div>
+    <div id="accessGateDenied" hidden>
+      <p><b>Access denied by the admin</b></p>
+      <p class="muted">The admin declined this device. You can ask again.</p>
+      <button type="button" class="secondary" onclick="requestAccessAgain()">Request again</button>
+    </div>
+  </div>
+</div>
+
 <div id="toast"></div>
 <script>
 (function () {
@@ -170,6 +208,255 @@
   var params = new URLSearchParams(location.search);
   var token = params.get('t') || '';
   var timer = null;
+
+  // --- Device access control (2026-12-13) ---------------------------------
+  // Without the admin token (?t=), a device must be approved by the
+  // admin before it sees any admin data. One device id per browser,
+  // kept in localStorage; the approved device token is kept there too.
+  // Backend contract: POST /api/business/:id/access-request
+  // {deviceId, deviceName, label} -> {status, deviceToken?}; GET
+  // /api/business/:id/access-request/:deviceId -> {status, deviceToken?};
+  // GET /api/business/:id/access-users -> {total, approved, pending,
+  // denied, users:[...]}; POST .../access-users/:deviceId/approve|deny|
+  // revoke -> {user}. Gated data routes accept ?t=<admin token> or
+  // ?t=<approved device token>. businessId is musa-social-store.
+  var ACCESS_BUSINESS_ID = 'musa-social-store';
+  var LS_DEVICE_ID = 'musaDeviceId';
+  var LS_DEVICE_TOKEN = 'musaDeviceToken';
+  var deviceToken = '';
+  try { deviceToken = localStorage.getItem(LS_DEVICE_TOKEN) || ''; } catch (e) {}
+  var accessPollTimer = null;
+  var lastAccessLabel = '';
+
+  // Admin token wins when present; otherwise the approved device token.
+  function effectiveToken() { return token || deviceToken; }
+  function withAuth(url) {
+    var t = effectiveToken();
+    if (!t) return url;
+    return url + (url.indexOf('?') === -1 ? '?t=' : '&t=') + encodeURIComponent(t);
+  }
+  function saveDeviceToken(t) {
+    deviceToken = t || '';
+    try {
+      if (deviceToken) localStorage.setItem(LS_DEVICE_TOKEN, deviceToken);
+      else localStorage.removeItem(LS_DEVICE_TOKEN);
+    } catch (e) {}
+  }
+  function clearDeviceToken() { saveDeviceToken(''); }
+
+  // One stable id per browser: 32 hex chars, generated once.
+  function getDeviceId() {
+    var id = '';
+    try { id = localStorage.getItem(LS_DEVICE_ID) || ''; } catch (e) {}
+    if (!/^[0-9a-f]{32}$/.test(id)) {
+      var bytes = new Uint8Array(16);
+      if (window.crypto && crypto.getRandomValues) {
+        crypto.getRandomValues(bytes);
+      } else {
+        for (var i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256);
+      }
+      id = '';
+      for (var j = 0; j < bytes.length; j++) id += ('0' + bytes[j].toString(16)).slice(-2);
+      try { localStorage.setItem(LS_DEVICE_ID, id); } catch (e2) {}
+    }
+    return id;
+  }
+
+  // Short human device name, never the raw user-agent string.
+  function deriveDeviceName() {
+    var name = '';
+    try {
+      var uad = navigator.userAgentData;
+      if (uad) {
+        var brands = Array.isArray(uad.brands) ? uad.brands : [];
+        var brand = '';
+        for (var i = 0; i < brands.length; i++) {
+          var b = brands[i] && brands[i].brand ? String(brands[i].brand) : '';
+          if (b && b.indexOf('Not') !== 0 && b !== 'Chromium') { brand = b; break; }
+        }
+        if (!brand && brands.length) brand = String(brands[brands.length - 1].brand || '');
+        var platform = uad.platform ? String(uad.platform) : '';
+        if (brand && platform) name = brand + ' on ' + platform;
+        else name = brand || platform;
+      }
+    } catch (e) { name = ''; }
+    if (!name) {
+      var ua = navigator.userAgent || '';
+      var browser = 'Browser';
+      if (/Edg\//.test(ua)) browser = 'Edge';
+      else if (/OPR\//.test(ua) || /Opera/.test(ua)) browser = 'Opera';
+      else if (/Firefox\//.test(ua)) browser = 'Firefox';
+      else if (/Chrome\//.test(ua)) browser = 'Chrome';
+      else if (/Safari\//.test(ua)) browser = 'Safari';
+      var os = '';
+      if (/Android/.test(ua)) os = 'Android';
+      else if (/iPhone|iPad|iPod/.test(ua)) os = 'iOS';
+      else if (/Windows/.test(ua)) os = 'Windows';
+      else if (/Mac OS X/.test(ua)) os = 'macOS';
+      else if (/Linux/.test(ua)) os = 'Linux';
+      name = os ? browser + ' on ' + os : browser;
+    }
+    name = String(name || '').trim().slice(0, 60);
+    return name || 'This device';
+  }
+
+  function stopOverviewTimer() {
+    if (timer) { clearInterval(timer); timer = null; }
+  }
+  function hideAdminUI() {
+    stopOverviewTimer();
+    closeDrawer();
+    var topbar = document.querySelector('header.topbar');
+    if (topbar) topbar.style.display = 'none';
+    var main = document.querySelector('main');
+    if (main) main.style.display = 'none';
+    var drawer = document.getElementById('drawer');
+    if (drawer) drawer.style.display = 'none';
+    var overlay = document.getElementById('drawerOverlay');
+    if (overlay) overlay.style.display = 'none';
+    var gate = document.getElementById('accessGate');
+    if (gate) gate.hidden = false;
+  }
+  function showAdminUI() {
+    var topbar = document.querySelector('header.topbar');
+    if (topbar) topbar.style.display = '';
+    var main = document.querySelector('main');
+    if (main) main.style.display = '';
+    var drawer = document.getElementById('drawer');
+    if (drawer) drawer.style.display = '';
+    var overlay = document.getElementById('drawerOverlay');
+    if (overlay) overlay.style.display = '';
+    var gate = document.getElementById('accessGate');
+    if (gate) gate.hidden = true;
+  }
+
+  // Gate states: checking | form | waiting | denied. Only one shows.
+  function showAccessState(state) {
+    var states = ['checking', 'form', 'waiting', 'denied'];
+    for (var i = 0; i < states.length; i++) {
+      var el = document.getElementById('accessGate' + states[i].charAt(0).toUpperCase() + states[i].slice(1));
+      if (el) el.hidden = (states[i] !== state);
+    }
+    if (state === 'form') {
+      var input = document.getElementById('accessLabel');
+      if (input && !input.value) input.value = lastAccessLabel || deriveDeviceName();
+    }
+  }
+  function setAccessError(msg) {
+    var el = document.getElementById('accessGateError');
+    if (el) el.textContent = msg || '';
+  }
+
+  async function checkAccessStatus() {
+    try {
+      var res = await fetch('/api/business/' + encodeURIComponent(ACCESS_BUSINESS_ID) + '/access-request/' + encodeURIComponent(getDeviceId()));
+      if (res.status === 404) return { status: 'none' };
+      if (!res.ok) return { status: 'error' };
+      return await res.json().catch(function () { return { status: 'error' }; });
+    } catch (e) {
+      return { status: 'error' };
+    }
+  }
+
+  function startAccessPoll() {
+    stopAccessPoll();
+    accessPollTimer = setInterval(async function () {
+      var st = await checkAccessStatus();
+      if (st.status === 'approved') {
+        if (st.deviceToken) saveDeviceToken(st.deviceToken);
+        if (deviceToken) { stopAccessPoll(); bootAdmin(); }
+      } else if (st.status === 'denied') {
+        stopAccessPoll();
+        showAccessState('denied');
+      }
+      // pending / error / none: keep waiting
+    }, 10000);
+  }
+  function stopAccessPoll() {
+    if (accessPollTimer) { clearInterval(accessPollTimer); accessPollTimer = null; }
+  }
+
+  async function postAccessRequest(label) {
+    var res = await fetch('/api/business/' + encodeURIComponent(ACCESS_BUSINESS_ID) + '/access-request', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deviceId: getDeviceId(), deviceName: deriveDeviceName(), label: label })
+    });
+    var d = await res.json().catch(function () { return {}; });
+    if (!res.ok) throw new Error(d.error || ('Request failed: ' + res.status));
+    return d;
+  }
+
+  window.submitAccessRequest = async function () {
+    var input = document.getElementById('accessLabel');
+    var label = ((input && input.value) || '').trim().slice(0, 80) || deriveDeviceName();
+    lastAccessLabel = label;
+    var btn = document.getElementById('accessRequestBtn');
+    if (btn) btn.disabled = true;
+    setAccessError('');
+    try {
+      var d = await postAccessRequest(label);
+      if (d.status === 'approved' && d.deviceToken) { saveDeviceToken(d.deviceToken); bootAdmin(); return; }
+      if (d.status === 'denied') { showAccessState('denied'); return; }
+      showAccessState('waiting');
+      startAccessPoll();
+    } catch (e) {
+      setAccessError('Could not send the request — ' + e.message);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  };
+
+  window.requestAccessAgain = async function () {
+    setAccessError('');
+    showAccessState('checking');
+    try {
+      var d = await postAccessRequest(lastAccessLabel || deriveDeviceName());
+      if (d.status === 'approved' && d.deviceToken) { saveDeviceToken(d.deviceToken); bootAdmin(); return; }
+      if (d.status === 'denied') { showAccessState('denied'); return; }
+      showAccessState('waiting');
+      startAccessPoll();
+    } catch (e) {
+      showAccessState('form');
+      setAccessError('Could not send the request — ' + e.message);
+    }
+  };
+
+  // No admin token: check this device's request status, then show the
+  // form, the waiting screen, the denied screen, or the panel itself.
+  async function runAccessGate() {
+    hideAdminUI();
+    showAccessState('checking');
+    var st = await checkAccessStatus();
+    if (st.status === 'approved') {
+      if (st.deviceToken) saveDeviceToken(st.deviceToken);
+      if (deviceToken) { bootAdmin(); return; }
+      showAccessState('form');
+      setAccessError('Approved, but no device token came back — request access again.');
+      return;
+    }
+    if (st.status === 'pending') { showAccessState('waiting'); startAccessPoll(); return; }
+    if (st.status === 'denied') { showAccessState('denied'); return; }
+    if (st.status === 'error') {
+      showAccessState('form');
+      setAccessError('Could not reach the server — check your connection and try again.');
+      return;
+    }
+    if (st.status === 'none') clearDeviceToken(); // no request on record
+    showAccessState('form');
+  }
+
+  function bootAdmin() {
+    stopAccessPoll();
+    showAdminUI();
+    if (token) {
+      var section = document.getElementById('accessUsersSection');
+      if (section) section.hidden = false;
+      loadAccessUsers();
+    }
+    loadOverview();
+    stopOverviewTimer();
+    timer = setInterval(loadOverview, 10000);
+  }
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -381,7 +668,7 @@
     var sel = document.getElementById('adminLeadsBusiness');
     var biz = (sel && sel.value) || 'musa-social-store';
     try {
-      var res = await fetch('/api/business/' + encodeURIComponent(biz) + '/campaign-leads');
+      var res = await fetch(withAuth('/api/business/' + encodeURIComponent(biz) + '/campaign-leads'));
       if (!res.ok) throw new Error('Request failed: ' + res.status);
       var d = await res.json();
       var leads = Array.isArray(d.leads) ? d.leads : [];
@@ -393,7 +680,7 @@
   };
 
   window.uploadAdminLeads = async function () {
-    if (!token) { showPrivate(); return; }
+    if (!effectiveToken()) { showPrivate(); return; }
     var sel = document.getElementById('adminLeadsBusiness');
     var biz = (sel && sel.value) || 'musa-social-store';
     var fileInput = document.getElementById('adminLeadsFile');
@@ -408,9 +695,9 @@
         var fd = new FormData();
         fd.append('file', file);
         if (message) fd.append('message', message);
-        res = await fetch('/api/business/' + encodeURIComponent(biz) + '/campaign-leads/admin?t=' + encodeURIComponent(token), { method: 'POST', body: fd });
+        res = await fetch(withAuth('/api/business/' + encodeURIComponent(biz) + '/campaign-leads/admin'), { method: 'POST', body: fd });
       } else {
-        res = await fetch('/api/business/' + encodeURIComponent(biz) + '/campaign-leads/admin?t=' + encodeURIComponent(token), {
+        res = await fetch(withAuth('/api/business/' + encodeURIComponent(biz) + '/campaign-leads/admin'), {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ text: text, message: message }),
         });
@@ -445,7 +732,7 @@
   }
 
   window.openBotChats = async function (id, name) {
-    if (!token) { showPrivate(); return; }
+    if (!effectiveToken()) { showPrivate(); return; }
     botChatsBusinessId = id;
     botChatsBusinessName = name || id;
     var section = document.getElementById('botChatsSection');
@@ -456,7 +743,7 @@
     document.getElementById('botChatList').innerHTML = '<p class="empty-note" style="padding:14px">Loading chats…</p>';
     if (section && section.scrollIntoView) section.scrollIntoView({ behavior: 'smooth', block: 'start' });
     try {
-      var res = await fetch('/api/admin/business/' + encodeURIComponent(id) + '/conversations?t=' + encodeURIComponent(token));
+      var res = await fetch(withAuth('/api/admin/business/' + encodeURIComponent(id) + '/conversations'));
       if (!res.ok) throw new Error('Request failed: ' + res.status);
       var d = await res.json();
       var chats = d.chats || [];
@@ -476,13 +763,13 @@
   };
 
   window.openBotThread = async function (jid) {
-    if (!token || !botChatsBusinessId) { showPrivate(); return; }
+    if (!effectiveToken() || !botChatsBusinessId) { showPrivate(); return; }
     var items = document.querySelectorAll('.chat-list-item');
     for (var i = 0; i < items.length; i++) items[i].classList.toggle('active', items[i].getAttribute('data-jid') === jid);
     var threadEl = document.getElementById('botChatThread');
     threadEl.innerHTML = '<p class="empty-note">Loading conversation…</p>';
     try {
-      var res = await fetch('/api/admin/business/' + encodeURIComponent(botChatsBusinessId) + '/conversations/' + encodeURIComponent(jid) + '?t=' + encodeURIComponent(token));
+      var res = await fetch(withAuth('/api/admin/business/' + encodeURIComponent(botChatsBusinessId) + '/conversations/' + encodeURIComponent(jid)));
       if (!res.ok) throw new Error('Request failed: ' + res.status);
       var d = await res.json();
       var msgs = d.messages || [];
@@ -525,7 +812,7 @@
   var channelsBusinessName = '';
 
   window.openChannels = async function (id, name) {
-    if (!token) { showPrivate(); return; }
+    if (!effectiveToken()) { showPrivate(); return; }
     channelsBusinessId = id;
     channelsBusinessName = name || id;
     var section = document.getElementById('channelsSection');
@@ -549,7 +836,7 @@
     var countEl = document.getElementById('channelsCount');
     listEl.innerHTML = '<p class="empty-note">Loading channels…</p>';
     try {
-      var res = await fetch('/api/business/' + encodeURIComponent(channelsBusinessId) + '/channels');
+      var res = await fetch(withAuth('/api/business/' + encodeURIComponent(channelsBusinessId) + '/channels'));
       if (!res.ok) throw new Error('Request failed: ' + res.status);
       var d = await res.json();
       var channels = d.channels || [];
@@ -578,7 +865,7 @@
     var name = nameEl.value.trim(), link = linkEl.value.trim();
     if (!name || !link) { toast('Enter a channel name and link first.'); return; }
     try {
-      var res = await fetch('/api/business/' + encodeURIComponent(channelsBusinessId) + '/channels', {
+      var res = await fetch(withAuth('/api/business/' + encodeURIComponent(channelsBusinessId) + '/channels'), {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: name, link: link })
       });
@@ -596,7 +883,7 @@
     if (!channelsBusinessId) return;
     if (!confirm('Remove this channel? The bot will unfollow it.')) return;
     try {
-      var res = await fetch('/api/business/' + encodeURIComponent(channelsBusinessId) + '/channels/' + encodeURIComponent(channelId), {
+      var res = await fetch(withAuth('/api/business/' + encodeURIComponent(channelsBusinessId) + '/channels/' + encodeURIComponent(channelId)), {
         method: 'DELETE'
       });
       var d = await res.json().catch(function () { return {}; });
@@ -609,10 +896,23 @@
   };
 
   window.loadOverview = async function () {
-    if (!token) { showPrivate(); return; }
+    if (!effectiveToken()) { showPrivate(); return; }
     try {
-      var res = await fetch('/api/admin/overview?t=' + encodeURIComponent(token));
-      if (!res.ok) { showPrivate(); return; }
+      var res = await fetch(withAuth('/api/admin/overview'));
+      if (!res.ok) {
+        // A device token the server no longer accepts (revoked/denied):
+        // drop it and send this device back through the request screen.
+        if (!token && (res.status === 401 || res.status === 403)) {
+          clearDeviceToken();
+          runAccessGate();
+          return;
+        }
+        if (!token) {
+          document.getElementById('overviewLine').textContent = 'Could not load the admin overview — will try again in 10 seconds.';
+          return;
+        }
+        showPrivate(); return;
+      }
       render(await res.json());
       refreshAdminLeadsCount();
     } catch (e) {
@@ -620,13 +920,85 @@
     }
   };
 
+  // --- Users & access (2026-12-13): devices asking for admin-panel
+  // access. Admin token only — this section is never shown to a device
+  // user. Counts + list from GET /access-users; decisions POST to
+  // /access-users/:deviceId/approve|deny|revoke. No dummy data.
+  window.loadAccessUsers = async function () {
+    if (!token) return;
+    var listEl = document.getElementById('accessUsersList');
+    var countsEl = document.getElementById('accessUsersCounts');
+    if (!listEl || !countsEl) return;
+    try {
+      var res = await fetch('/api/business/' + encodeURIComponent(ACCESS_BUSINESS_ID) + '/access-users?t=' + encodeURIComponent(token));
+      if (!res.ok) throw new Error('Request failed: ' + res.status);
+      var d = await res.json();
+      var users = Array.isArray(d.users) ? d.users : [];
+      var approved = d.approved != null ? d.approved : users.filter(function (u) { return u.status === 'approved'; }).length;
+      var pending = d.pending != null ? d.pending : users.filter(function (u) { return u.status === 'pending'; }).length;
+      var denied = d.denied != null ? d.denied : users.filter(function (u) { return u.status === 'denied'; }).length;
+      var total = d.total != null ? d.total : users.length;
+      countsEl.textContent = 'Total users: ' + total + ' — approved ' + approved + ' · pending ' + pending + ' · denied ' + denied;
+      listEl.innerHTML = users.length ? users.map(accessUserRow).join('') : '<p class="empty-note">No users yet.</p>';
+    } catch (e) {
+      listEl.innerHTML = '<p class="empty-note">Could not load users — try again.</p>';
+    }
+  };
+
+  function accessDateLine(label, iso) {
+    var t = fmtTime(iso);
+    return t ? label + ' ' + t : '';
+  }
+
+  function accessUserRow(u) {
+    var status = u.status || '';
+    var badgeCls = status === 'approved' ? 'badge linked' : status === 'pending' ? 'badge waiting' : 'badge not-linked';
+    var badgeTxt = status === 'approved' ? 'Approved' : status === 'pending' ? 'Pending' : status === 'denied' ? 'Denied' : (status || 'Unknown');
+    var title = u.label || u.deviceName || u.deviceId || 'Unknown device';
+    var sub = [];
+    if (u.label && u.deviceName && u.label !== u.deviceName) sub.push(u.deviceName);
+    var requested = accessDateLine('Requested', u.requestedAt);
+    var decided = accessDateLine('Decided', u.decidedAt);
+    var lastSeen = accessDateLine('Last seen', u.lastSeenAt);
+    if (requested) sub.push(requested);
+    if (decided) sub.push(decided);
+    if (lastSeen) sub.push(lastSeen);
+    var actions = '';
+    if (status === 'pending') {
+      actions = ' <button class="small" type="button" onclick="decideAccessUser(\'' + esc(u.deviceId) + '\', \'approve\')">Approve</button>' +
+        ' <button class="small danger" type="button" onclick="decideAccessUser(\'' + esc(u.deviceId) + '\', \'deny\')">Deny</button>';
+    } else if (status === 'approved') {
+      actions = ' <button class="small danger" type="button" onclick="decideAccessUser(\'' + esc(u.deviceId) + '\', \'revoke\')">Revoke</button>';
+    } else if (status === 'denied') {
+      actions = ' <span class="muted">Can request again</span>';
+    }
+    return '<div class="act-row"><span class="act-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>' +
+      '<div class="act-body"><b>' + esc(title) + '</b>' +
+      sub.map(function (s) { return '<span class="act-sub">' + esc(s) + '</span>'; }).join('') + '</div>' +
+      '<span class="' + badgeCls + '">' + esc(badgeTxt) + '</span>' + actions + '</div>';
+  }
+
+  window.decideAccessUser = async function (deviceId, action) {
+    if (!token) return;
+    if (action !== 'approve' && action !== 'deny' && action !== 'revoke') return;
+    try {
+      var res = await fetch('/api/business/' + encodeURIComponent(ACCESS_BUSINESS_ID) + '/access-users/' + encodeURIComponent(deviceId) + '/' + action + '?t=' + encodeURIComponent(token), { method: 'POST' });
+      var d = await res.json().catch(function () { return {}; });
+      if (!res.ok) throw new Error(d.error || ('Request failed: ' + res.status));
+      toast(action === 'approve' ? 'Device approved.' : action === 'deny' ? 'Device denied.' : 'Device access revoked.');
+      loadAccessUsers();
+    } catch (e) {
+      toast('Error: ' + e.message);
+    }
+  };
+
   window.addPoolNumbers = async function () {
-    if (!token) { showPrivate(); return; }
+    if (!effectiveToken()) { showPrivate(); return; }
     var ta = document.getElementById('poolNumbers');
     var value = ta.value;
     if (!value.trim()) { toast('Enter at least one number first.'); return; }
     try {
-      var res = await fetch('/api/admin/pool?t=' + encodeURIComponent(token), {
+      var res = await fetch(withAuth('/api/admin/pool'), {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ numbers: value })
       });
@@ -650,10 +1022,10 @@
   };
 
   window.releasePoolNumber = async function (phone) {
-    if (!token) { showPrivate(); return; }
+    if (!effectiveToken()) { showPrivate(); return; }
     if (!confirm('Release this number back to the pool?')) return;
     try {
-      var res = await fetch('/api/admin/pool/release?t=' + encodeURIComponent(token), {
+      var res = await fetch(withAuth('/api/admin/pool/release'), {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone: phone })
       });
@@ -671,10 +1043,10 @@
   // it never shows in the overview again. The number can be linked
   // again later with a fresh pairing code. Token-gated admin route.
   window.removeAccountNumber = async function (businessId, phone) {
-    if (!token) { showPrivate(); return; }
+    if (!effectiveToken()) { showPrivate(); return; }
     if (!confirm('Remove ' + phone + ' permanently? This logs the number out, wipes its saved login and removes it from this business. The number can be linked again later with a fresh pairing code.')) return;
     try {
-      var res = await fetch('/api/admin/business/' + encodeURIComponent(businessId) + '/accounts/' + encodeURIComponent(phone) + '/remove?t=' + encodeURIComponent(token), {
+      var res = await fetch(withAuth('/api/admin/business/' + encodeURIComponent(businessId) + '/accounts/' + encodeURIComponent(phone) + '/remove'), {
         method: 'POST', headers: { 'Content-Type': 'application/json' }
       });
       var d = await res.json().catch(function () { return {}; });
@@ -720,8 +1092,13 @@
     });
   })();
 
-  loadOverview();
-  timer = setInterval(loadOverview, 10000);
+  // Boot: the private link (?t= admin token) opens the panel as today.
+  // Without it, this device goes through the access-request gate.
+  if (token) {
+    bootAdmin();
+  } else {
+    runAccessGate();
+  }
 })();
 </script>
 </body>
