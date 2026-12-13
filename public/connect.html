@@ -3,9 +3,41 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#ffffff">
+<meta name="theme-color" content="#0B3D2E">
 <title>Musa WhatsApp Bot Platform — Connect</title>
-<link rel="stylesheet" href="/style.css?v=20261215">
+<link rel="stylesheet" href="/style.css?v=20261216">
+<style>
+/* Fallback for the shared Musa tokens/classes until public/musa.css lands (Worker A).
+   This block sits BEFORE the musa.css link below, so musa.css wins wherever it defines the same class. */
+:root{--musa-deep:#0B3D2E;--musa-green:#16A34A;--musa-green2:#22C55E;--musa-mint:#DCFCE7;--musa-bg:#F2F7F4;--musa-card:#FFFFFF;--musa-ink:#0F241B;--musa-muted:#5B6B62}
+.musa-hero{background:linear-gradient(135deg,#0B3D2E,#16A34A);color:#fff;border-radius:20px;padding:20px;margin:12px 12px 0}
+.musa-hero h1{margin:0;font-size:22px}
+.musa-hero p{margin:6px 0 0;opacity:.9}
+.musa-card{background:#fff;border-radius:20px;padding:16px;margin:12px;box-shadow:0 2px 10px rgba(15,36,27,.06)}
+.musa-pagehead h1{margin:0}
+.musa-pilltabs{display:flex;gap:8px;background:#DCFCE7;border-radius:999px;padding:6px;margin:4px 0 14px}
+.musa-pilltabs button{flex:1;border:0;background:transparent;border-radius:999px;padding:10px 8px;font-weight:700;color:#0F241B;cursor:pointer}
+.musa-pilltabs button.pill-active{background:#16A34A;color:#fff}
+.musa-btn{background:#16A34A;color:#fff;border:0;border-radius:999px;padding:12px 20px;font-weight:700;cursor:pointer}
+.musa-btn-ghost{background:#fff;color:#0F241B;border:1px solid #cbd5d1;border-radius:999px;padding:10px 16px;font-weight:700;cursor:pointer}
+.musa-live-dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#9ca3af;margin-right:6px}
+.musa-live-dot.on{background:#22C55E;animation:musa-pulse 1.6s infinite}
+@keyframes musa-pulse{0%{box-shadow:0 0 0 0 rgba(34,197,94,.5)}70%{box-shadow:0 0 0 8px rgba(34,197,94,0)}100%{box-shadow:0 0 0 0 rgba(34,197,94,0)}}
+.musa-bottomnav{position:fixed;left:12px;right:12px;bottom:12px;display:flex;align-items:center;justify-content:space-around;background:#fff;border-radius:999px;padding:8px 10px;box-shadow:0 6px 24px rgba(15,36,27,.18);z-index:40}
+.musa-bottomnav a,.musa-bottomnav button{display:flex;flex-direction:column;align-items:center;gap:2px;color:#5B6B62;text-decoration:none;font-size:11px;background:none;border:0;cursor:pointer}
+.musa-bottomnav a.active{color:#16A34A;font-weight:700}
+.musa-bottomnav svg{width:22px;height:22px}
+.musa-fab{width:52px;height:52px;border-radius:50%;background:#16A34A;color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 14px rgba(22,163,74,.5);margin-top:-28px}
+.musa-fab svg{width:28px;height:28px}
+.fade-up{animation:musa-fade .35s ease}
+@keyframes musa-fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.musa-empty{color:#5B6B62}
+.qr-wrap{text-align:center;padding:8px 0}
+.qr-wrap img{width:230px;height:230px;max-width:80vw;border:1px solid #e5e7eb;border-radius:16px;padding:8px;background:#fff}
+.qr-actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:12px}
+.qr-steps{text-align:left;max-width:340px;margin:10px auto 0;color:#5B6B62;font-size:14px;line-height:1.5}
+</style>
+<link rel="stylesheet" href="musa.css?v=20261216">
 </head>
 <body>
 <header class="topbar">
@@ -36,45 +68,202 @@
 </aside>
 
 <main>
-  <h1 class="page-title">Connect</h1>
+  <section class="musa-hero fade-up">
+    <div class="musa-pagehead">
+      <h1>WhatsApp Connection</h1>
+      <p>Link your WhatsApp number with a QR code or a pairing code — pick the way that suits you.</p>
+    </div>
+  </section>
+
   <div class="scroll-area">
 
-    <section class="card">
+    <section class="musa-card fade-up">
       <div class="card-head">
         <span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></span>
+        <h2>Connection status</h2>
+      </div>
+      <p><span class="musa-live-dot" id="liveDot" aria-hidden="true"></span><span id="statusBadge" class="badge waiting">CHECKING…</span>
+        <button class="musa-btn-ghost small" type="button" onclick="refreshStatus()">Refresh</button></p>
+      <p class="muted" id="statusDetail">Checking WhatsApp status…</p>
+    </section>
+
+    <section class="musa-card fade-up">
+      <div class="card-head">
+        <span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
         <h2 id="linkedHeading">Linked devices</h2>
       </div>
       <div id="linkedList"><p class="muted empty-note">Loading linked numbers…</p></div>
     </section>
 
-    <section class="card">
-      <div style="text-align:center">
-        <span class="wa-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5.1-1.3A10 10 0 1 0 12 2zm0 18.2c-1.6 0-3.1-.4-4.4-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.6-6.1c-.3-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1-.2.3-.6.8-.8 1-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4 0-.5.1-.7l.4-.5c.1-.2.1-.3 0-.5l-.8-1.9c-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.5.1-.7.3-.2.3-.9.9-.9 2.2s.9 2.5 1.1 2.7c.1.2 1.9 2.9 4.5 4 .6.3 1.1.4 1.5.6.6.2 1.2.2 1.6.1.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.6-.3z"/></svg></span>
+    <section class="musa-card fade-up">
+      <div class="card-head">
+        <span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5.1-1.3A10 10 0 1 0 12 2zm0 18.2c-1.6 0-3.1-.4-4.4-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.6-6.1c-.3-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1-.2.3-.6.8-.8 1-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4 0-.5.1-.7l.4-.5c.1-.2.1-.3 0-.5l-.8-1.9c-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.5.1-.7.3-.2.3-.9.9-.9 2.2s.9 2.5 1.1 2.7c.1.2 1.9 2.9 4.5 4 .6.3 1.1.4 1.5.6.6.2 1.2.2 1.6.1.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.6-.3z"/></svg></span>
+        <h2>Link a number</h2>
       </div>
+
       <label for="phone">WhatsApp number (with country code)</label>
       <input id="phone" inputmode="tel" autocomplete="tel">
-      <div id="pairingCode" class="code-boxes" aria-live="polite">— — — —</div>
-      <p class="limit-note" id="pairingLimitNote" data-phone="" hidden></p>
-      <p class="muted" id="pairingCountdown"></p>
-      <p class="muted" id="pairingHelp"></p>
-      <p>Connection status: <span id="statusBadge" class="badge waiting">CHECKING…</span>
-        <button class="secondary small" onclick="refreshStatus()">Refresh status</button></p>
-      <p class="muted" id="statusDetail">Checking WhatsApp status…</p>
+
+      <div class="musa-pilltabs" role="tablist" aria-label="Link method">
+        <button id="qrTab" type="button" class="pill-active" role="tab" aria-selected="true" onclick="showMethod('qr')">QR code</button>
+        <button id="pairingTab" type="button" role="tab" aria-selected="false" onclick="showMethod('pairing')">Pairing code</button>
+      </div>
+
+      <div id="qrPanel" role="tabpanel">
+        <div class="qr-wrap">
+          <img id="qrImg" alt="WhatsApp QR code — scan with your phone" hidden>
+          <p class="muted musa-empty" id="qrStatus">Tap “Show QR code”, then scan it with your phone.</p>
+          <ol class="qr-steps" id="qrSteps">
+            <li>Open WhatsApp on your phone.</li>
+            <li>Go to Linked Devices, then Link a Device.</li>
+            <li>Point your phone at the QR code above.</li>
+          </ol>
+          <div class="qr-actions">
+            <button id="qrStartBtn" class="musa-btn" type="button" onclick="startQr()">Show QR code</button>
+            <button id="qrRefreshBtn" class="musa-btn-ghost" type="button" onclick="refreshQr()">Refresh</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="pairingPanel" role="tabpanel" hidden>
+        <div style="text-align:center">
+          <span class="wa-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5.1-1.3A10 10 0 1 0 12 2zm0 18.2c-1.6 0-3.1-.4-4.4-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.6-6.1c-.3-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1-.2.3-.6.8-.8 1-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4 0-.5.1-.7l.4-.5c.1-.2.1-.3 0-.5l-.8-1.9c-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.5.1-.7.3-.2.3-.9.9-.9 2.2s.9 2.5 1.1 2.7c.1.2 1.9 2.9 4.5 4 .6.3 1.1.4 1.5.6.6.2 1.2.2 1.6.1.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.6-.3z"/></svg></span>
+        </div>
+        <div id="pairingCode" class="code-boxes" aria-live="polite">— — — —</div>
+        <p class="limit-note" id="pairingLimitNote" data-phone="" hidden></p>
+        <p class="muted" id="pairingCountdown"></p>
+        <p class="muted" id="pairingHelp"></p>
+        <p class="muted">Enter the code on your phone: WhatsApp &gt; Linked Devices &gt; Link a device &gt; Link with phone number, within 60 seconds.</p>
+      </div>
     </section>
   </div>
 
-  <!-- Sticky action bar: Get pairing code rides above the bottom nav while scrolling. -->
-  <div class="action-bar"><button id="pairBtn" onclick="getCode()">Get pairing code</button></div>
+  <!-- Sticky action bar: Get pairing code rides above the bottom nav while scrolling. Shown only in Pairing code mode. -->
+  <div class="action-bar" id="pairingActionBar" hidden><button id="pairBtn" onclick="getCode()">Get pairing code</button></div>
 
-  <nav class="bottom-nav" aria-label="Pages">
+  <nav class="musa-bottomnav" aria-label="Pages">
     <a href="/index.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>Home</a>
     <a href="/connect.html" class="active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>Connect</a>
+    <a class="musa-fab" href="/connect.html" aria-label="WhatsApp Connect"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5.1-1.3A10 10 0 1 0 12 2zm0 18.2c-1.6 0-3.1-.4-4.4-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.6-6.1c-.3-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1-.2.3-.6.8-.8 1-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4 0-.5.1-.7l.4-.5c.1-.2.1-.3 0-.5l-.8-1.9c-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.5.1-.7.3-.2.3-.9.9-.9 2.2s.9 2.5 1.1 2.7c.1.2 1.9 2.9 4.5 4 .6.3 1.1.4 1.5.6.6.2 1.2.2 1.6.1.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.6-.3z"/></svg></a>
     <a href="/brain.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Brain</a>
+    <a href="/media.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>Media</a>
     <button type="button" onclick="toggleDrawer()" aria-label="More pages"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>More</button>
   </nav>
 </main>
 
 <div id="toast"></div>
-<script src="/app.js?v=20261215"></script>
+<script src="/app.js?v=20261216"></script>
+<script>
+'use strict';
+// --- QR code linking (Connect page only; pairing-code flow in app.js is untouched) ---
+let qrTimer = null;
+let qrPolling = false;
+let qrStartedAt = 0;
+let qrLinked = false;
+
+function qrBusinessApi(p) { return '/api/business/' + encodeURIComponent(businessId()) + p; }
+
+function showMethod(method) {
+  const qr = method === 'qr';
+  $('qrPanel').hidden = !qr;
+  $('pairingPanel').hidden = qr;
+  $('qrTab').classList.toggle('pill-active', qr);
+  $('pairingTab').classList.toggle('pill-active', !qr);
+  $('qrTab').setAttribute('aria-selected', String(qr));
+  $('pairingTab').setAttribute('aria-selected', String(!qr));
+  $('pairingActionBar').hidden = qr;
+  if (!qr) stopQrPolling();
+}
+
+function stopQrPolling() {
+  qrPolling = false;
+  if (qrTimer) { clearInterval(qrTimer); qrTimer = null; }
+}
+
+function setQrState(text, showImg) {
+  $('qrStatus').textContent = text;
+  $('qrImg').hidden = !showImg;
+  if (!showImg) $('qrImg').removeAttribute('src');
+}
+
+// One poll tick: fetch the QR (refreshing the image when Baileys re-emits
+// a fresh one) and check /status for a completed link. A 404 right after
+// starting is normal — the socket takes a few seconds to emit its first
+// QR — so "expired" is only shown once 30s have passed since starting.
+async function pollQr() {
+  if (!qrPolling) return;
+  try {
+    const st = await apiJson(qrBusinessApi('/status'));
+    const accounts = Array.isArray(st.accounts) ? st.accounts : [];
+    if (st.linked === true || accounts.some((a) => a && a.linked === true)) {
+      stopQrPolling();
+      qrLinked = true;
+      setQrState('Linked — your WhatsApp is connected.', false);
+      if ($('qrStartBtn')) $('qrStartBtn').textContent = 'Show QR code';
+      refreshStatus();
+      return;
+    }
+  } catch (e) { /* status check failed — the QR fetch below still runs */ }
+  try {
+    const d = await apiJson(qrBusinessApi('/qr'));
+    if (!d.qr) throw new Error('No QR code returned');
+    $('qrImg').src = d.qr;
+    $('qrImg').hidden = false;
+    $('qrStatus').textContent = 'Scan this QR code with WhatsApp — it refreshes automatically.';
+  } catch (e) {
+    if (Date.now() - qrStartedAt > 30000) {
+      stopQrPolling();
+      setQrState('QR expired — tap Refresh to get a new one.', false);
+      if ($('qrStartBtn')) $('qrStartBtn').textContent = 'Show QR code';
+    }
+  }
+}
+
+async function startQr() {
+  if (!has('phone')) return;
+  const phone = $('phone').value.trim();
+  if (!phone) { toast('Please enter your WhatsApp number first.'); return; }
+  if (qrPolling) { pollQr(); return; }
+  const btn = $('qrStartBtn');
+  btn.disabled = true; btn.textContent = 'Starting…';
+  qrLinked = false;
+  try {
+    const d = await apiJson(qrBusinessApi('/connect-qr'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone }) });
+    if (d.linked) {
+      setQrState('This number is already linked — no QR code needed.', false);
+      refreshStatus();
+      return;
+    }
+    qrStartedAt = Date.now();
+    qrPolling = true;
+    setQrState('Waiting for the QR code…', false);
+    await pollQr();
+    if (qrTimer) clearInterval(qrTimer);
+    qrTimer = setInterval(pollQr, 5000);
+    toast('QR code started — scan it with your phone.');
+  } catch (e) {
+    setQrState('Could not start a QR session: ' + e.message, false);
+    toast('Error: ' + e.message);
+  } finally {
+    btn.disabled = false; btn.textContent = 'Show QR code';
+  }
+}
+
+function refreshQr() {
+  // Refresh = start a fresh QR session (a new socket, a new QR).
+  stopQrPolling();
+  setQrState('Getting a new QR code…', false);
+  startQr();
+}
+
+// Live dot follows the status badge (app.js refreshStatus owns the badge).
+(function syncLiveDot() {
+  const badge = $('statusBadge'), dot = $('liveDot');
+  if (!badge || !dot) return;
+  const sync = () => dot.classList.toggle('on', badge.classList.contains('linked'));
+  sync();
+  new MutationObserver(sync).observe(badge, { attributes: true, attributeFilter: ['class'] });
+})();
+</script>
 </body>
 </html>

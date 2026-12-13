@@ -3,9 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#ffffff">
+<meta name="theme-color" content="#0B3D2E">
 <title>Musa WhatsApp Bot Platform — Settings</title>
-<link rel="stylesheet" href="/style.css?v=20261215">
+<link rel="stylesheet" href="/style.css?v=20261216">
+<link rel="stylesheet" href="/musa.css?v=20261216">
 </head>
 <body>
 <header class="topbar">
@@ -36,11 +37,14 @@
 </aside>
 
 <main>
-  <h1 class="page-title">Settings</h1>
+  <section class="musa-hero musa-pagehead fade-up" style="--d:.05s">
+  <h1>Settings</h1>
+  <p>Customise your bot settings.</p>
+</section>
 
   <div class="scroll-area">
-    <section class="card">
-      <h2>Business settings</h2>
+    <section class="card musa-card fade-up" style="--d:.10s">
+      <h2 class="musa-section-title">Business settings</h2>
       <label for="settingsName">Business name</label>
       <input id="settingsName" autocomplete="off">
       <label for="settingsReplyDelayValue">Reply delay</label>
@@ -52,6 +56,10 @@
         </select>
       </div>
       <p class="muted">How long the brain waits after a customer's message before replying. 0 = current timing. Max 10 minutes.</p>
+    </section>
+
+    <section class="card musa-card fade-up" style="--d:.15s">
+      <h2 class="musa-section-title">Bulk settings</h2>
       <label for="settingsBulkGapValue">Bulk message gap</label>
       <div class="gap-row">
         <input id="settingsBulkGapValue" type="number" min="5" max="3600" inputmode="decimal" placeholder="Empty = 8–15 seconds" aria-label="Bulk message gap">
@@ -70,6 +78,10 @@
       <label for="settingsBulkRestSeconds">Bulk rest seconds</label>
       <input id="settingsBulkRestSeconds" type="number" min="30" max="600" step="1" inputmode="numeric" placeholder="90" aria-label="Bulk rest seconds">
       <p class="muted">How long the rest lasts. Between 30 seconds and 10 minutes.</p>
+    </section>
+
+    <section class="card musa-card fade-up" style="--d:.20s">
+      <h2 class="musa-section-title">Alerts &amp; channels</h2>
       <label for="settingsLeadWhatsapp">Alert WhatsApp number</label>
       <input id="settingsLeadWhatsapp" inputmode="tel" autocomplete="tel">
       <p class="muted">New-lead alerts go to this WhatsApp number.</p>
@@ -79,29 +91,79 @@
       <p class="muted" id="settingsSaveStatus" style="margin:8px 0 0"></p>
     </section>
 
-    <section class="card" id="doNotReplyCard">
-      <h2>Do not reply</h2>
+    <section class="card musa-card fade-up" style="--d:.22s">
+      <h2 class="musa-section-title">Payment alert flow</h2>
+      <p class="muted">When a customer with an active order sends a payment screenshot, a username, or a payment-done message, the bot forwards it to your alert WhatsApp number above. When you reply "done" in that chat, the bot sends the delivery to the customer after 10 seconds. Nothing in this flow happens unless you switch it on here.</p>
+      <label for="settingsAlertFlowEnabled"><input id="settingsAlertFlowEnabled" type="checkbox" style="width:auto"> Forward payment proofs to me and deliver on my "done"</label>
+      <label for="settingsAlertFlowDeliveryMessage">Delivery message</label>
+      <textarea id="settingsAlertFlowDeliveryMessage" rows="3" maxlength="1000" placeholder="Your account details: username … password …"></textarea>
+      <p class="muted">Sent to the customer when you confirm with "done" and add no details of your own. Use {name} for the customer's name. Leave it empty and the bot will ask you for the details instead of delivering anything.</p>
+      <button id="settingsAlertFlowSaveBtn" type="button" class="secondary musa-btn" onclick="saveAlertFlow()">Save payment flow</button>
+      <p class="muted" id="settingsAlertFlowSaveStatus" style="margin:8px 0 0"></p>
+    </section>
+
+    <section class="card musa-card fade-up" id="doNotReplyCard" style="--d:.15s">
+      <h2 class="musa-section-title">Do not reply</h2>
       <p class="muted">One list for the whole business — messages from these numbers get no reply on any linked account, whichever number the message arrives on. Add as many numbers as you want; you never pick an account for a block.</p>
       <div class="gap-row">
         <input id="doNotReplyAddInput" inputmode="tel" autocomplete="off" placeholder="Phone number not to reply to" aria-label="Number not to reply to">
         <button id="doNotReplyAddBtn" type="button" class="small secondary">Add</button>
       </div>
-      <div id="doNotReplyList"><p class="muted empty-note">No numbers listed — the bot replies to everyone.</p></div>
+      <div id="doNotReplyList"><p class="muted empty-note musa-empty">No numbers listed — the bot replies to everyone.</p></div>
     </section>
   </div>
 
   <!-- Sticky action bar: Save rides above the bottom nav while scrolling. -->
-  <div class="action-bar"><button id="settingsSaveBtn" onclick="saveSettings()">Save settings</button></div>
+  <div class="action-bar"><button id="settingsSaveBtn" class="musa-btn" onclick="saveSettings()">Save settings</button></div>
 
-  <nav class="bottom-nav" aria-label="Pages">
+  <nav class="bottom-nav musa-bottomnav" aria-label="Pages">
     <a href="/index.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>Home</a>
     <a href="/connect.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>Connect</a>
     <a href="/brain.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Brain</a>
-    <button type="button" onclick="toggleDrawer()" aria-label="More pages"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>More</button>
+    <a class="musa-fab" href="/connect.html" aria-label="Connect WhatsApp"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/></svg></a>
+    <a href="/media.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>Media</a>
+    <a href="/leads.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>Leads</a>
+    <a href="/settings.html" class="active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Settings</a>
   </nav>
 </main>
 
 <div id="toast"></div>
-<script src="/app.js?v=20261215"></script>
+<script src="/app.js?v=20261216"></script>
+<script>
+// Payment alert flow (2026-12-13, Worker D): app.js saveSettings()
+// builds a fixed body and cannot be touched, so this section loads
+// and saves itself against /status + /settings. Plain fetch only —
+// no dependency on app.js globals.
+(function () {
+  var bid = function () { try { return localStorage.getItem('musa-business-id') || 'musa-social-store'; } catch (_) { return 'musa-social-store'; } };
+  var base = function () { return '/api/business/' + encodeURIComponent(bid()); };
+  var enabledEl = document.getElementById('settingsAlertFlowEnabled');
+  var msgEl = document.getElementById('settingsAlertFlowDeliveryMessage');
+  var statusEl = document.getElementById('settingsAlertFlowSaveStatus');
+  if (!enabledEl || !msgEl) return;
+  fetch(base() + '/status').then(function (r) { return r.json(); }).then(function (d) {
+    var af = (d && d.business && d.business.alertFlow) || {};
+    enabledEl.checked = af.enabled === true;
+    msgEl.value = typeof af.deliveryMessage === 'string' ? af.deliveryMessage : '';
+  }).catch(function () { /* fields stay as they are */ });
+  window.saveAlertFlow = function () {
+    var btn = document.getElementById('settingsAlertFlowSaveBtn');
+    if (statusEl) statusEl.textContent = '';
+    if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+    fetch(base() + '/settings', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ alertFlow: { enabled: !!enabledEl.checked, deliveryMessage: msgEl.value } }),
+    }).then(function (r) {
+      return r.json().then(function (d) { if (!r.ok) throw new Error((d && d.error) || 'Save failed'); return d; });
+    }).then(function () {
+      if (statusEl) statusEl.textContent = 'Saved.';
+    }).catch(function (e) {
+      if (statusEl) statusEl.textContent = 'Could not save: ' + e.message;
+    }).finally(function () {
+      if (btn) { btn.disabled = false; btn.textContent = 'Save payment flow'; }
+    });
+  };
+})();
+</script>
 </body>
 </html>

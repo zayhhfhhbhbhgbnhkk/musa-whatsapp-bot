@@ -3,9 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#ffffff">
+<meta name="theme-color" content="#0B3D2E">
 <title>Musa WhatsApp Bot Platform — Admin Panel</title>
-<link rel="stylesheet" href="/style.css?v=20261215">
+<link rel="stylesheet" href="/style.css?v=20261216">
+<link rel="stylesheet" href="/musa.css?v=20261216">
 </head>
 <body>
 <header class="topbar">
@@ -43,103 +44,133 @@
 </aside>
 
 <main>
-  <h1 class="page-title">Admin Panel</h1>
+  <section class="musa-hero musa-pagehead fade-up" style="--d:.05s">
+  <h1>Admin Panel</h1>
+  <p>Live overview of users, access, pool and campaigns.</p>
+</section>
 
   <div class="scroll-area" id="scrollArea">
-    <section class="hero" id="dashboardSection">
+    <div class="card musa-card fade-up" id="adminLoginWarning" hidden style="--d:.10s;border:2px solid var(--amber);background:var(--amber-bg)">
+      <div class="card musa-card fade-up-head" style="--d:.15s">
+        <span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></span>
+        <h2>Change the default admin password</h2>
+        <span class="badge waiting">Action needed</span>
+      </div>
+      <p class="muted section-note" style="color:var(--amber)">This panel is still using the default admin login, which anyone can guess. Change it to a strong password now in “Set admin login” below — this warning stays until you do.</p>
+      <button type="button" onclick="goSection('adminLoginSection')">Change password now</button>
+    </div>
+
+    <section class="hero musa-card fade-up" id="dashboardSection" style="--d:.10s">
       <h2>Admin Dashboard</h2>
       <p id="overviewLine">Checking…</p>
-      <p><span class="live-dot"><i></i>Live — updates every 10 seconds</span> <span id="updatedAt"></span></p>
+      <p><span class="live-dot musa-live-dot"><i></i>Live — updates every 10 seconds</span> <span id="updatedAt"></span></p>
       <button class="secondary small" type="button" onclick="loadOverview()">Refresh now</button>
     </section>
 
     <div class="stats admin-stats" id="statGrid">
-      <div class="stat"><span class="stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span><div class="stat-num" id="statTotalUsers">0</div><div class="stat-label">Total users</div></div>
-      <div class="stat"><span class="stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="m16 11 2 2 4-4"/></svg></span><div class="stat-num" id="statActiveUsers">0</div><div class="stat-label">Active users</div></div>
-      <div class="stat"><span class="stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="17" y1="8" x2="22" y2="13"/><line x1="22" y1="8" x2="17" y2="13"/></svg></span><div class="stat-num" id="statOtherUsers">0</div><div class="stat-label">Other users</div></div>
-      <div class="stat"><span class="stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></span><div class="stat-num" id="statLinked">0</div><div class="stat-label">Linked</div></div>
-      <div class="stat"><span class="stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18.84 12.25l1.72-1.71a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M5.17 11.75l-1.72 1.71a5 5 0 0 0 7.07 7.07l1.71-1.71"/><line x1="2" y1="2" x2="22" y2="22"/><path d="M9.25 5.48l2.55-2.55"/><path d="M14.75 18.52l-2.55 2.55"/></svg></span><div class="stat-num" id="statNotLinked">0</div><div class="stat-label">Not linked</div></div>
-      <div class="stat"><span class="stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg></span><div class="stat-num" id="statReceived">0</div><div class="stat-label">Messages received</div></div>
-      <div class="stat"><span class="stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg></span><div class="stat-num" id="statSent">0</div><div class="stat-label">Messages sent</div></div>
-      <div class="stat"><span class="stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg></span><div class="stat-num" id="statNumbersUploaded">0</div><div class="stat-label">Numbers uploaded</div></div>
-      <div class="stat"><span class="stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg></span><div class="stat-num" id="statCampaignsUsed">0</div><div class="stat-label">Businesses using campaigns</div></div>
-      <div class="stat"><span class="stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg></span><div class="stat-num" id="statCampaignReach">0</div><div class="stat-label">Campaign reach</div></div>
-      <div class="stat"><span class="stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg></span><div class="stat-num" id="statNumbersEntered">0</div><div class="stat-label">Numbers entered</div></div>
-      <div class="stat"><span class="stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></svg></span><div class="stat-num" id="statCampaignMessages">0</div><div class="stat-label">Campaign messages sent</div></div>
+      <div class="stat musa-stat tone-green fade-up" style="--d:.15s"><span class="stat-icon musa-stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span><div class="stat-num musa-stat-num" id="statTotalUsers">0</div><div class="stat-label musa-stat-label">Total users</div></div>
+      <div class="stat musa-stat tone-blue fade-up" style="--d:.20s"><span class="stat-icon musa-stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="m16 11 2 2 4-4"/></svg></span><div class="stat-num musa-stat-num" id="statActiveUsers">0</div><div class="stat-label musa-stat-label">Active users</div></div>
+      <div class="stat musa-stat tone-purple fade-up" style="--d:.25s"><span class="stat-icon musa-stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="17" y1="8" x2="22" y2="13"/><line x1="22" y1="8" x2="17" y2="13"/></svg></span><div class="stat-num musa-stat-num" id="statOtherUsers">0</div><div class="stat-label musa-stat-label">Other users</div></div>
+      <div class="stat musa-stat tone-orange fade-up" style="--d:.10s"><span class="stat-icon musa-stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></span><div class="stat-num musa-stat-num" id="statLinked">0</div><div class="stat-label musa-stat-label">Linked</div></div>
+      <div class="stat musa-stat tone-green fade-up" style="--d:.15s"><span class="stat-icon musa-stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18.84 12.25l1.72-1.71a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M5.17 11.75l-1.72 1.71a5 5 0 0 0 7.07 7.07l1.71-1.71"/><line x1="2" y1="2" x2="22" y2="22"/><path d="M9.25 5.48l2.55-2.55"/><path d="M14.75 18.52l-2.55 2.55"/></svg></span><div class="stat-num musa-stat-num" id="statNotLinked">0</div><div class="stat-label musa-stat-label">Not linked</div></div>
+      <div class="stat musa-stat tone-blue fade-up" style="--d:.20s"><span class="stat-icon musa-stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg></span><div class="stat-num musa-stat-num" id="statReceived">0</div><div class="stat-label musa-stat-label">Messages received</div></div>
+      <div class="stat musa-stat tone-purple fade-up" style="--d:.25s"><span class="stat-icon musa-stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg></span><div class="stat-num musa-stat-num" id="statSent">0</div><div class="stat-label musa-stat-label">Messages sent</div></div>
+      <div class="stat musa-stat tone-orange fade-up" style="--d:.10s"><span class="stat-icon musa-stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg></span><div class="stat-num musa-stat-num" id="statNumbersUploaded">0</div><div class="stat-label musa-stat-label">Numbers uploaded</div></div>
+      <div class="stat musa-stat tone-green fade-up" style="--d:.15s"><span class="stat-icon musa-stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg></span><div class="stat-num musa-stat-num" id="statCampaignsUsed">0</div><div class="stat-label musa-stat-label">Businesses using campaigns</div></div>
+      <div class="stat musa-stat tone-blue fade-up" style="--d:.20s"><span class="stat-icon musa-stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg></span><div class="stat-num musa-stat-num" id="statCampaignReach">0</div><div class="stat-label musa-stat-label">Campaign reach</div></div>
+      <div class="stat musa-stat tone-purple fade-up" style="--d:.25s"><span class="stat-icon musa-stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg></span><div class="stat-num musa-stat-num" id="statNumbersEntered">0</div><div class="stat-label musa-stat-label">Numbers entered</div></div>
+      <div class="stat musa-stat tone-orange fade-up" style="--d:.10s"><span class="stat-icon musa-stat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></svg></span><div class="stat-num musa-stat-num" id="statCampaignMessages">0</div><div class="stat-label musa-stat-label">Campaign messages sent</div></div>
     </div>
     <p class="muted section-note" id="savedNote">All counts are saved on the server — they survive restarts.</p>
 
-    <section class="card" id="usersSection">
-      <div class="card-head">
+    <section class="card musa-card fade-up" id="usersSection" style="--d:.10s">
+      <div class="card musa-card fade-up-head" style="--d:.15s">
         <span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
         <h2>Users</h2>
         <span class="private-badge" id="totalUsersCount"></span>
       </div>
       <div class="user-split">
         <div class="split-panel">
-          <div class="card-head">
+          <div class="card musa-card fade-up-head" style="--d:.20s">
             <h3>Active users</h3>
             <span class="count-pill" id="activeUsersCount"></span>
           </div>
-          <div id="activeUserList"><p class="empty-note">No active users yet.</p></div>
+          <div id="activeUserList"><p class="empty-note musa-empty">No active users yet.</p></div>
         </div>
         <div class="split-panel">
-          <div class="card-head">
+          <div class="card musa-card fade-up-head" style="--d:.25s">
             <h3>Other users</h3>
             <span class="count-pill" id="otherUsersCount"></span>
           </div>
-          <div id="otherUserList"><p class="empty-note">No other users.</p></div>
+          <div id="otherUserList"><p class="empty-note musa-empty">No other users.</p></div>
         </div>
       </div>
     </section>
 
-    <section class="card" id="accessUsersSection" hidden>
-      <div class="card-head">
+    <section class="card musa-card fade-up" id="accessUsersSection" hidden style="--d:.30s">
+      <div class="card musa-card fade-up-head" style="--d:.35s">
         <span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
         <h2>Users &amp; access</h2>
         <button class="small secondary" type="button" onclick="loadAccessUsers()">Refresh</button>
       </div>
       <p class="muted section-note">Devices that asked to open this admin panel. Approve a device and it can use the panel without the private link. Revoke takes that access away.</p>
       <p id="accessUsersCounts">Total users: 0 — approved 0 · pending 0 · denied 0</p>
-      <div id="accessUsersList"><p class="empty-note">No users yet.</p></div>
+      <div id="accessUsersList"><p class="empty-note musa-empty">No users yet.</p></div>
     </section>
 
-    <section class="card" id="botChatsSection" hidden>
-      <div class="card-head">
+    <section class="card musa-card fade-up" id="adminLoginSection" hidden style="--d:.30s">
+      <div class="card musa-card fade-up-head" style="--d:.35s">
+        <span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
+        <h2>Set admin login</h2>
+      </div>
+      <p class="muted section-note">The admin username and password that open this panel without the private link. Only the owner can change this — the form only shows when you opened the panel with the private link or logged in. The password must be at least 8 characters and cannot be the default password. Changing it logs out every other logged-in session.</p>
+      <label for="adminSetupUsername">Username</label>
+      <input id="adminSetupUsername" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="64" placeholder="Admin username">
+      <label for="adminSetupPassword">New password</label>
+      <input id="adminSetupPassword" type="password" autocomplete="new-password" placeholder="At least 8 characters">
+      <label for="adminSetupConfirm">Confirm new password</label>
+      <input id="adminSetupConfirm" type="password" autocomplete="new-password" placeholder="Repeat the new password">
+      <p class="muted" id="adminSetupNote"></p>
+      <button type="button" id="adminSetupBtn" onclick="submitAdminLoginSetup()">Save admin login</button>
+      <button type="button" class="secondary" id="adminLogoutBtn" hidden style="margin-left:8px" onclick="logoutAdminSession()">Log out</button>
+    </section>
+
+    <section class="card musa-card fade-up" id="botChatsSection" hidden style="--d:.35s">
+      <div class="card musa-card fade-up-head" style="--d:.35s">
         <span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg></span>
         <h2>Bot chats</h2>
         <button class="small secondary" type="button" onclick="closeBotChats()">Close</button>
       </div>
       <p class="muted section-note" id="botChatsSubtitle">These are this business's bot chats — messages customers sent to the bot and the replies the bot sent back. This is not the user's personal WhatsApp: the bot never receives personal chats, so those are not shown here.</p>
       <div class="chat-layout">
-        <div class="chat-list" id="botChatList"><p class="empty-note" style="padding:14px">No chats yet.</p></div>
-        <div class="chat-thread" id="botChatThread"><p class="empty-note">Select a chat to see the conversation.</p></div>
+        <div class="chat-list" id="botChatList"><p class="empty-note musa-empty" style="padding:14px">No chats yet.</p></div>
+        <div class="chat-thread" id="botChatThread"><p class="empty-note musa-empty">Select a chat to see the conversation.</p></div>
       </div>
     </section>
 
-    <section class="card" id="poolSection">
-      <div class="card-head">
+    <section class="card musa-card fade-up" id="poolSection" style="--d:.35s">
+      <div class="card musa-card fade-up-head" style="--d:.35s">
         <span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg></span>
         <h2>Number pool</h2>
         <span class="private-badge" id="poolCount"></span>
       </div>
       <p class="muted section-note">Add numbers from the menu — <button class="link-like" type="button" onclick="openDrawer()">open the menu</button>. Uploaded numbers also show on the user board (Connect page), where users claim one each.</p>
-      <div id="poolList"><p class="empty-note">Pool is empty — add numbers from the menu.</p></div>
+      <div id="poolList"><p class="empty-note musa-empty">Pool is empty — add numbers from the menu.</p></div>
       <h3 style="margin:18px 0 8px">Upload history</h3>
-      <div id="poolHistoryList"><p class="empty-note">No uploads yet — every upload is saved here.</p></div>
+      <div id="poolHistoryList"><p class="empty-note musa-empty">No uploads yet — every upload is saved here.</p></div>
     </section>
 
-    <section class="card" id="bulkSection">
-      <div class="card-head">
+    <section class="card musa-card fade-up" id="bulkSection" style="--d:.35s">
+      <div class="card musa-card fade-up-head" style="--d:.35s">
         <span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg></span>
         <h2>Bulk campaigns</h2>
         <span class="private-badge" id="bulkCount"></span>
       </div>
-      <div id="bulkList"><p class="empty-note">No businesses yet.</p></div>
+      <div id="bulkList"><p class="empty-note musa-empty">No businesses yet.</p></div>
     </section>
 
-    <section class="card" id="adminLeadsSection">
-      <div class="card-head">
+    <section class="card musa-card fade-up" id="adminLeadsSection" style="--d:.35s">
+      <div class="card musa-card fade-up-head" style="--d:.35s">
         <span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span>
         <h2>Upload leads</h2>
         <span class="private-badge" id="adminLeadsCount"></span>
@@ -157,8 +188,8 @@
       <p class="muted" id="adminLeadsResult"></p>
     </section>
 
-    <section class="card" id="channelsSection" hidden>
-      <div class="card-head">
+    <section class="card musa-card fade-up" id="channelsSection" hidden style="--d:.35s">
+      <div class="card musa-card fade-up-head" style="--d:.35s">
         <span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg></span>
         <h2>Channels</h2>
         <button class="small secondary" type="button" onclick="closeChannels()">Close</button>
@@ -170,19 +201,33 @@
         <input id="channelLinkInput" autocomplete="off" placeholder="https://whatsapp.com/channel/…" aria-label="Channel link">
         <button id="channelAddBtn" type="button" class="small secondary" onclick="addChannel()">Add</button>
       </div>
-      <div id="channelList"><p class="empty-note">No channels yet.</p></div>
+      <div id="channelList"><p class="empty-note musa-empty">No channels yet.</p></div>
     </section>
   </div>
 </main>
 
 <div id="accessGate" hidden style="max-width:720px;margin:0 auto;padding:16px 16px 40px">
-  <div class="card">
-    <div class="card-head">
+  <div class="card musa-card fade-up" id="adminLoginCard" style="--d:.35s">
+    <div class="card musa-card fade-up-head" style="--d:.35s">
+      <span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
+      <h2>Admin log in</h2>
+    </div>
+    <p class="muted section-note">Log in with the admin username and password to open the panel. The private link works too — log in here when you do not have it.</p>
+    <label for="adminLoginUsername">Username</label>
+    <input id="adminLoginUsername" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="Admin username" onkeydown="if(event.key==='Enter')submitAdminLogin()">
+    <label for="adminLoginPassword">Password</label>
+    <input id="adminLoginPassword" type="password" autocomplete="current-password" placeholder="Admin password" onkeydown="if(event.key==='Enter')submitAdminLogin()">
+    <p class="muted" id="adminLoginError"></p>
+    <button type="button" id="adminLoginBtn" onclick="submitAdminLogin()">Log in</button>
+    <p class="muted" style="margin-top:14px">No password? Open the panel with the private link, or <button class="link-like" type="button" onclick="showRequestAccess()">request access for this device</button> and the owner can approve it.</p>
+  </div>
+  <div class="card musa-card fade-up" id="accessRequestCard" style="--d:.35s">
+    <div class="card musa-card fade-up-head" style="--d:.35s">
       <span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
       <h2>Request access</h2>
     </div>
     <p class="muted section-note">This admin panel is private. Request access and the owner can approve this device — once approved, this device opens the panel without the private link.</p>
-    <div id="accessGateChecking"><p class="empty-note">Checking access…</p></div>
+    <div id="accessGateChecking"><p class="empty-note musa-empty">Checking access…</p></div>
     <div id="accessGateForm" hidden>
       <label for="accessLabel">Device name</label>
       <input id="accessLabel" autocomplete="off" maxlength="80" placeholder="e.g. Chrome on Android">
@@ -198,6 +243,7 @@
       <p class="muted">The admin declined this device. You can ask again.</p>
       <button type="button" class="secondary" onclick="requestAccessAgain()">Request again</button>
     </div>
+    <p class="muted" style="margin-top:14px">Have the admin username and password? <button class="link-like" type="button" onclick="showAdminLogin()">Back to admin log in</button></p>
   </div>
 </div>
 
@@ -223,18 +269,36 @@
   var ACCESS_BUSINESS_ID = 'musa-social-store';
   var LS_DEVICE_ID = 'musaDeviceId';
   var LS_DEVICE_TOKEN = 'musaDeviceToken';
+  var LS_ADMIN_SESSION = 'musaAdminSession';
   var deviceToken = '';
   try { deviceToken = localStorage.getItem(LS_DEVICE_TOKEN) || ''; } catch (e) {}
+  var adminSessionToken = '';
+  try { adminSessionToken = localStorage.getItem(LS_ADMIN_SESSION) || ''; } catch (e) {}
+  // Who opened the panel: 'link' (private ?t= token), 'session'
+  // (username + password login) or 'device' (approved device token).
+  // The link and the session have the same powers — both see the
+  // Users & access section and the Set admin login form. A device
+  // user sees neither.
+  var adminLevel = token ? 'link' : (adminSessionToken ? 'session' : 'device');
   var accessPollTimer = null;
   var lastAccessLabel = '';
 
-  // Admin token wins when present; otherwise the approved device token.
-  function effectiveToken() { return token || deviceToken; }
+  // Admin token wins when present; otherwise the logged-in session,
+  // otherwise the approved device token.
+  function effectiveToken() { return token || adminSessionToken || deviceToken; }
   function withAuth(url) {
     var t = effectiveToken();
     if (!t) return url;
     return url + (url.indexOf('?') === -1 ? '?t=' : '&t=') + encodeURIComponent(t);
   }
+  function saveAdminSession(t) {
+    adminSessionToken = t || '';
+    try {
+      if (adminSessionToken) localStorage.setItem(LS_ADMIN_SESSION, adminSessionToken);
+      else localStorage.removeItem(LS_ADMIN_SESSION);
+    } catch (e) {}
+  }
+  function clearAdminSession() { saveAdminSession(''); }
   function saveDeviceToken(t) {
     deviceToken = t || '';
     try {
@@ -445,13 +509,163 @@
     showAccessState('form');
   }
 
-  function bootAdmin() {
+  // --- Admin username + password login (2026-12-13) -------------------
+  // The login screen is the default view without the private link:
+  // the request-access screen stays reachable from it, and the panel
+  // opens on a correct login. The session token is kept in
+  // localStorage and sent as ?t= like the link token. Backend
+  // contract: POST /api/admin/login {username, password} ->
+  // {sessionToken, expiresAt, mustChangePassword}; GET
+  // /api/admin/login/status -> {username, mustChangePassword}; POST
+  // /api/admin/login/setup {username, newPassword, confirmPassword};
+  // POST /api/admin/logout revokes the session.
+  function setAdminLoginError(msg) {
+    var el = document.getElementById('adminLoginError');
+    if (el) el.textContent = msg || '';
+  }
+  function showAdminLogin() {
+    stopAccessPoll();
+    hideAdminUI();
+    var loginCard = document.getElementById('adminLoginCard');
+    if (loginCard) loginCard.hidden = false;
+    var reqCard = document.getElementById('accessRequestCard');
+    if (reqCard) reqCard.hidden = true;
+    setAdminLoginError('');
+  }
+  window.showAdminLogin = showAdminLogin;
+  window.showRequestAccess = function () {
+    var loginCard = document.getElementById('adminLoginCard');
+    if (loginCard) loginCard.hidden = true;
+    var reqCard = document.getElementById('accessRequestCard');
+    if (reqCard) reqCard.hidden = false;
+    runAccessGate();
+  };
+
+  window.submitAdminLogin = async function () {
+    var u = document.getElementById('adminLoginUsername');
+    var p = document.getElementById('adminLoginPassword');
+    var btn = document.getElementById('adminLoginBtn');
+    var username = ((u && u.value) || '').trim();
+    var password = (p && p.value) || '';
+    if (!username || !password) { setAdminLoginError('Enter your username and password.'); return; }
+    if (btn) btn.disabled = true;
+    setAdminLoginError('');
+    try {
+      var res = await fetch('/api/admin/login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: username, password: password })
+      });
+      var d = await res.json().catch(function () { return {}; });
+      if (!res.ok) {
+        // One generic error for a wrong login — never a hint which
+        // field was wrong. A 429 means the lockout: too many failed
+        // tries in 15 minutes.
+        setAdminLoginError(res.status === 429
+          ? (d.error || 'Too many failed login attempts — try again later.')
+          : 'Wrong username or password.');
+        if (p) p.value = '';
+        return;
+      }
+      saveAdminSession(d.sessionToken);
+      if (p) p.value = '';
+      bootAdmin('session');
+    } catch (e) {
+      setAdminLoginError('Could not reach the server — check your connection and try again.');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  };
+
+  // A stored session token opens the panel only while the server
+  // still accepts it; otherwise the login screen shows again.
+  async function validateAdminSession() {
+    try {
+      var res = await fetch(withAuth('/api/admin/login/status'));
+      if (res.ok) { bootAdmin('session'); return; }
+    } catch (e) {}
+    clearAdminSession();
+    showAdminLogin();
+  }
+
+  // Weak-default-password warning + setup-form state. Admin only
+  // (link or session) — a device user never sees this section.
+  async function loadLoginStatus() {
+    if (adminLevel !== 'link' && adminLevel !== 'session') return;
+    try {
+      var res = await fetch(withAuth('/api/admin/login/status'));
+      if (!res.ok) return;
+      var d = await res.json();
+      var warn = document.getElementById('adminLoginWarning');
+      if (warn) warn.hidden = !d.mustChangePassword;
+      var u = document.getElementById('adminSetupUsername');
+      if (u && d.username) u.value = d.username;
+      var logoutBtn = document.getElementById('adminLogoutBtn');
+      if (logoutBtn) logoutBtn.hidden = adminLevel !== 'session';
+    } catch (e) {}
+  }
+
+  function setAdminSetupNote(msg) {
+    var el = document.getElementById('adminSetupNote');
+    if (el) el.textContent = msg || '';
+  }
+
+  window.submitAdminLoginSetup = async function () {
+    if (adminLevel !== 'link' && adminLevel !== 'session') return;
+    var u = document.getElementById('adminSetupUsername');
+    var p = document.getElementById('adminSetupPassword');
+    var c = document.getElementById('adminSetupConfirm');
+    var btn = document.getElementById('adminSetupBtn');
+    var username = ((u && u.value) || '').trim();
+    var newPassword = (p && p.value) || '';
+    var confirmPassword = (c && c.value) || '';
+    if (!username) { setAdminSetupNote('Enter a username.'); return; }
+    if (newPassword.length < 8) { setAdminSetupNote('Password must be at least 8 characters.'); return; }
+    if (newPassword !== confirmPassword) { setAdminSetupNote('Passwords do not match.'); return; }
+    if (btn) btn.disabled = true;
+    setAdminSetupNote('');
+    try {
+      var res = await fetch(withAuth('/api/admin/login/setup'), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: username, newPassword: newPassword, confirmPassword: confirmPassword })
+      });
+      var d = await res.json().catch(function () { return {}; });
+      if (!res.ok) throw new Error(d.error || ('Request failed: ' + res.status));
+      // Changing the login revokes every session; the server hands
+      // back a fresh one when the change came from a session.
+      if (d.sessionToken) saveAdminSession(d.sessionToken);
+      if (p) p.value = '';
+      if (c) c.value = '';
+      var warn = document.getElementById('adminLoginWarning');
+      if (warn) warn.hidden = true;
+      setAdminSetupNote('Admin login saved.');
+      toast('Admin login saved.');
+    } catch (e) {
+      setAdminSetupNote('Error: ' + e.message);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  };
+
+  window.logoutAdminSession = async function () {
+    try {
+      await fetch(withAuth('/api/admin/logout'), { method: 'POST' });
+    } catch (e) {}
+    clearAdminSession();
+    stopOverviewTimer();
+    showAdminLogin();
+  };
+
+  function bootAdmin(level) {
+    adminLevel = level || (token ? 'link' : (adminSessionToken ? 'session' : 'device'));
     stopAccessPoll();
     showAdminUI();
-    if (token) {
+    if (adminLevel === 'link' || adminLevel === 'session') {
       var section = document.getElementById('accessUsersSection');
       if (section) section.hidden = false;
+      var loginSection = document.getElementById('adminLoginSection');
+      if (loginSection) loginSection.hidden = false;
       loadAccessUsers();
+      loadLoginStatus();
     }
     loadOverview();
     stopOverviewTimer();
@@ -511,8 +725,11 @@
 
   function showPrivate() {
     if (timer) { clearInterval(timer); timer = null; }
+    // No private link: the login screen is the way back in — the
+    // private message only applies when the link itself was rejected.
+    if (!token) { showAdminLogin(); return; }
     document.getElementById('scrollArea').innerHTML =
-      '<section class="card"><h2>This page is private</h2>' +
+      '<section class="card musa-card fade-up" style="--d:.35s"><h2>This page is private</h2>' +
       '<p class="muted">This admin page is only for the owner. If you are the owner, open it with the private link that was shared with you.</p></section>';
   }
 
@@ -603,8 +820,8 @@
     document.getElementById('totalUsersCount').textContent = String(businesses.length);
     document.getElementById('activeUsersCount').textContent = String(active.length);
     document.getElementById('otherUsersCount').textContent = String(other.length);
-    document.getElementById('activeUserList').innerHTML = active.length ? active.map(userRow).join('') : '<p class="empty-note">No active users yet.</p>';
-    document.getElementById('otherUserList').innerHTML = other.length ? other.map(userRow).join('') : '<p class="empty-note">No other users.</p>';
+    document.getElementById('activeUserList').innerHTML = active.length ? active.map(userRow).join('') : '<p class="empty-note musa-empty">No active users yet.</p>';
+    document.getElementById('otherUserList').innerHTML = other.length ? other.map(userRow).join('') : '<p class="empty-note musa-empty">No other users.</p>';
 
     // Number pool — one row per number.
     document.getElementById('poolCount').textContent = available + ' available';
@@ -619,7 +836,7 @@
         '<span class="act-sub">' + esc(sub) + '</span></div>' +
         pill +
         (claimed ? ' <button class="small danger" type="button" onclick="releasePoolNumber(\'' + esc(p.phone) + '\')">Release</button>' : '') + '</div>';
-    }).join('') : '<p class="empty-note">Pool is empty — add numbers from the menu.</p>';
+    }).join('') : '<p class="empty-note musa-empty">Pool is empty — add numbers from the menu.</p>';
 
     // Upload history — every upload is saved, newest first.
     document.getElementById('poolHistoryList').innerHTML = history.length ? history.slice().reverse().map(function (h) {
@@ -631,7 +848,7 @@
       return '<div class="act-row"><span class="act-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span>' +
         '<div class="act-body"><b>' + esc(fmtTime(h.at) || 'Upload') + '</b>' +
         '<span class="act-sub">' + esc(sub) + '</span></div></div>';
-    }).join('') : '<p class="empty-note">No uploads yet — every upload is saved here.</p>';
+    }).join('') : '<p class="empty-note musa-empty">No uploads yet — every upload is saved here.</p>';
 
     // Bulk campaigns — one row per business, reusing the bulk page.
     document.getElementById('bulkCount').textContent = String(businesses.length);
@@ -642,7 +859,7 @@
         '<span class="act-sub">' + esc(b.id || '') + '</span>' +
         '<span class="act-sub">' + esc(c.count || 0) + ' campaigns · ' + esc(c.numbers || 0) + ' numbers entered · ' + esc(c.reached || 0) + ' reached</span></div>' +
         '<button class="small" type="button" onclick="openBulk(\'' + esc(b.id) + '\')">Open bulk</button></div>';
-    }).join('') : '<p class="empty-note">No businesses yet.</p>';
+    }).join('') : '<p class="empty-note musa-empty">No businesses yet.</p>';
 
     // Upload leads — business picker, filled once from the overview so
     // the 10-second refresh never wipes the admin's selection.
@@ -739,8 +956,8 @@
     if (section) section.hidden = false;
     document.getElementById('botChatsSubtitle').textContent =
       'Bot chats for ' + botChatsBusinessName + ' — messages customers sent to the bot and the replies the bot sent back. This is not the user\'s personal WhatsApp: the bot never receives personal chats, so those are not shown here.';
-    document.getElementById('botChatThread').innerHTML = '<p class="empty-note">Select a chat to see the conversation.</p>';
-    document.getElementById('botChatList').innerHTML = '<p class="empty-note" style="padding:14px">Loading chats…</p>';
+    document.getElementById('botChatThread').innerHTML = '<p class="empty-note musa-empty">Select a chat to see the conversation.</p>';
+    document.getElementById('botChatList').innerHTML = '<p class="empty-note musa-empty" style="padding:14px">Loading chats…</p>';
     if (section && section.scrollIntoView) section.scrollIntoView({ behavior: 'smooth', block: 'start' });
     try {
       var res = await fetch(withAuth('/api/admin/business/' + encodeURIComponent(id) + '/conversations'));
@@ -748,7 +965,7 @@
       var d = await res.json();
       var chats = d.chats || [];
       if (!chats.length) {
-        document.getElementById('botChatList').innerHTML = '<p class="empty-note" style="padding:14px">No chats yet.</p>';
+        document.getElementById('botChatList').innerHTML = '<p class="empty-note musa-empty" style="padding:14px">No chats yet.</p>';
         return;
       }
       document.getElementById('botChatList').innerHTML = chats.map(function (c) {
@@ -758,7 +975,7 @@
           '<span class="chat-meta">' + esc(c.counts ? c.counts.total : 0) + ' messages · ' + esc(fmtTime(c.lastAt) || '') + '</span></button>';
       }).join('');
     } catch (e) {
-      document.getElementById('botChatList').innerHTML = '<p class="empty-note" style="padding:14px">Could not load chats — try again.</p>';
+      document.getElementById('botChatList').innerHTML = '<p class="empty-note musa-empty" style="padding:14px">Could not load chats — try again.</p>';
     }
   };
 
@@ -767,7 +984,7 @@
     var items = document.querySelectorAll('.chat-list-item');
     for (var i = 0; i < items.length; i++) items[i].classList.toggle('active', items[i].getAttribute('data-jid') === jid);
     var threadEl = document.getElementById('botChatThread');
-    threadEl.innerHTML = '<p class="empty-note">Loading conversation…</p>';
+    threadEl.innerHTML = '<p class="empty-note musa-empty">Loading conversation…</p>';
     try {
       var res = await fetch(withAuth('/api/admin/business/' + encodeURIComponent(botChatsBusinessId) + '/conversations/' + encodeURIComponent(jid)));
       if (!res.ok) throw new Error('Request failed: ' + res.status);
@@ -776,7 +993,7 @@
       var head = '<div class="chat-thread-head"><b>' + esc(chatDisplayName(d)) + '</b>' +
         '<button class="small secondary" type="button" onclick="backToBotChatList()">Back to chats</button></div>';
       if (!msgs.length) {
-        threadEl.innerHTML = head + '<p class="empty-note">No messages in this chat yet.</p>';
+        threadEl.innerHTML = head + '<p class="empty-note musa-empty">No messages in this chat yet.</p>';
         return;
       }
       threadEl.innerHTML = head + msgs.map(function (m) {
@@ -787,12 +1004,12 @@
       }).join('');
       threadEl.scrollTop = threadEl.scrollHeight;
     } catch (e) {
-      threadEl.innerHTML = '<p class="empty-note">Could not load this conversation — try again.</p>';
+      threadEl.innerHTML = '<p class="empty-note musa-empty">Could not load this conversation — try again.</p>';
     }
   };
 
   window.backToBotChatList = function () {
-    document.getElementById('botChatThread').innerHTML = '<p class="empty-note">Select a chat to see the conversation.</p>';
+    document.getElementById('botChatThread').innerHTML = '<p class="empty-note musa-empty">Select a chat to see the conversation.</p>';
     var items = document.querySelectorAll('.chat-list-item');
     for (var i = 0; i < items.length; i++) items[i].classList.remove('active');
   };
@@ -834,7 +1051,7 @@
     if (!channelsBusinessId) return;
     var listEl = document.getElementById('channelList');
     var countEl = document.getElementById('channelsCount');
-    listEl.innerHTML = '<p class="empty-note">Loading channels…</p>';
+    listEl.innerHTML = '<p class="empty-note musa-empty">Loading channels…</p>';
     try {
       var res = await fetch(withAuth('/api/business/' + encodeURIComponent(channelsBusinessId) + '/channels'));
       if (!res.ok) throw new Error('Request failed: ' + res.status);
@@ -842,7 +1059,7 @@
       var channels = d.channels || [];
       countEl.textContent = channels.length + (channels.length === 1 ? ' channel' : ' channels');
       if (!channels.length) {
-        listEl.innerHTML = '<p class="empty-note">No channels yet — add one above.</p>';
+        listEl.innerHTML = '<p class="empty-note musa-empty">No channels yet — add one above.</p>';
         return;
       }
       listEl.innerHTML = channels.map(function (c) {
@@ -854,7 +1071,7 @@
           ' <button class="small danger" type="button" onclick="removeChannel(\'' + esc(c.id) + '\')">Remove</button></div>';
       }).join('');
     } catch (e) {
-      listEl.innerHTML = '<p class="empty-note">Could not load channels — try again.</p>';
+      listEl.innerHTML = '<p class="empty-note musa-empty">Could not load channels — try again.</p>';
     }
   }
 
@@ -900,6 +1117,14 @@
     try {
       var res = await fetch(withAuth('/api/admin/overview'));
       if (!res.ok) {
+        // A session token the server no longer accepts (revoked /
+        // expired / password changed): drop it and show the login
+        // screen again.
+        if (adminLevel === 'session' && (res.status === 401 || res.status === 403 || res.status === 404)) {
+          clearAdminSession();
+          showAdminLogin();
+          return;
+        }
         // A device token the server no longer accepts (revoked/denied):
         // drop it and send this device back through the request screen.
         if (!token && (res.status === 401 || res.status === 403)) {
@@ -925,12 +1150,12 @@
   // user. Counts + list from GET /access-users; decisions POST to
   // /access-users/:deviceId/approve|deny|revoke. No dummy data.
   window.loadAccessUsers = async function () {
-    if (!token) return;
+    if (adminLevel !== 'link' && adminLevel !== 'session') return;
     var listEl = document.getElementById('accessUsersList');
     var countsEl = document.getElementById('accessUsersCounts');
     if (!listEl || !countsEl) return;
     try {
-      var res = await fetch('/api/business/' + encodeURIComponent(ACCESS_BUSINESS_ID) + '/access-users?t=' + encodeURIComponent(token));
+      var res = await fetch(withAuth('/api/business/' + encodeURIComponent(ACCESS_BUSINESS_ID) + '/access-users'));
       if (!res.ok) throw new Error('Request failed: ' + res.status);
       var d = await res.json();
       var users = Array.isArray(d.users) ? d.users : [];
@@ -939,9 +1164,9 @@
       var denied = d.denied != null ? d.denied : users.filter(function (u) { return u.status === 'denied'; }).length;
       var total = d.total != null ? d.total : users.length;
       countsEl.textContent = 'Total users: ' + total + ' — approved ' + approved + ' · pending ' + pending + ' · denied ' + denied;
-      listEl.innerHTML = users.length ? users.map(accessUserRow).join('') : '<p class="empty-note">No users yet.</p>';
+      listEl.innerHTML = users.length ? users.map(accessUserRow).join('') : '<p class="empty-note musa-empty">No users yet.</p>';
     } catch (e) {
-      listEl.innerHTML = '<p class="empty-note">Could not load users — try again.</p>';
+      listEl.innerHTML = '<p class="empty-note musa-empty">Could not load users — try again.</p>';
     }
   };
 
@@ -979,10 +1204,10 @@
   }
 
   window.decideAccessUser = async function (deviceId, action) {
-    if (!token) return;
+    if (adminLevel !== 'link' && adminLevel !== 'session') return;
     if (action !== 'approve' && action !== 'deny' && action !== 'revoke') return;
     try {
-      var res = await fetch('/api/business/' + encodeURIComponent(ACCESS_BUSINESS_ID) + '/access-users/' + encodeURIComponent(deviceId) + '/' + action + '?t=' + encodeURIComponent(token), { method: 'POST' });
+      var res = await fetch(withAuth('/api/business/' + encodeURIComponent(ACCESS_BUSINESS_ID) + '/access-users/' + encodeURIComponent(deviceId) + '/' + action), { method: 'POST' });
       var d = await res.json().catch(function () { return {}; });
       if (!res.ok) throw new Error(d.error || ('Request failed: ' + res.status));
       toast(action === 'approve' ? 'Device approved.' : action === 'deny' ? 'Device denied.' : 'Device access revoked.');
@@ -1093,11 +1318,15 @@
   })();
 
   // Boot: the private link (?t= admin token) opens the panel as today.
-  // Without it, this device goes through the access-request gate.
+  // A stored admin session opens it too. Without either, the login
+  // screen shows first — the request-access gate stays reachable
+  // from it.
   if (token) {
-    bootAdmin();
+    bootAdmin('link');
+  } else if (adminSessionToken) {
+    validateAdminSession();
   } else {
-    runAccessGate();
+    showAdminLogin();
   }
 })();
 </script>

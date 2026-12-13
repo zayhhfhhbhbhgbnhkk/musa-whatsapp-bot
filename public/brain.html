@@ -3,15 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#ffffff">
+<meta name="theme-color" content="#0B3D2E">
 <title>Musa WhatsApp Bot Platform — Brain</title>
-<link rel="stylesheet" href="/style.css?v=20261212">
+<link rel="stylesheet" href="/style.css?v=20261216">
+<link rel="stylesheet" href="/musa.css?v=20261216">
 </head>
 <body class="brain-page">
 <!-- Brain top bar — exactly like the reference: back button, character
      avatar, "Brain" + blue verified badge, green dot + "Online", and a
      three-dot menu. NO video-call button — cut completely. -->
-<header class="brain-topbar">
+<header class="brain-topbar musa-hero">
   <button class="brain-back" id="brainBack" type="button" aria-label="Back to home" onclick="location.href='/index.html'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
   <img class="brain-avatar" src="/brain-character.png" alt="Brain">
   <div class="brain-title-wrap">
@@ -46,7 +47,7 @@
   <!-- A file is NEVER sent without a message: choosing a file only
        shows this chip + a caption box. Nothing uploads until the
        owner writes the message and taps "Send to brain". -->
-  <div id="brainFilePending" class="file-pending" style="display:none">
+  <div id="brainFilePending" class="file-pending musa-card" style="display:none">
     <div class="file-pending-preview" id="brainFilePreview"></div>
     <div class="file-pending-body">
       <b id="brainFileName"></b>
@@ -56,7 +57,7 @@
         <label><input type="radio" name="brainFilePurpose" value="customer"> Customer file — zaroorat par customer ko bhejega</label>
       </div>
       <div class="file-pending-actions">
-        <button class="chat-send" id="brainFileSend" type="button" onclick="sendBrainMedia()">Send to brain</button>
+        <button class="chat-send musa-btn" id="brainFileSend" type="button" onclick="sendBrainMedia()">Send to brain</button>
         <button class="secondary small" type="button" onclick="cancelBrainMedia()">Cancel</button>
       </div>
     </div>
@@ -83,19 +84,19 @@
      board reads it and fills the brain itself. Brain Chat keeps
      working alongside it — both ways, merge never wipe. -->
 <div class="brain-sheet-overlay" id="brainSheetOverlay" onclick="closeLinkSheet()"></div>
-<div class="brain-sheet" id="brainLinkSheet" role="dialog" aria-label="Setup from link">
+<div class="brain-sheet musa-card" id="brainLinkSheet" role="dialog" aria-label="Setup from link">
   <h2>Setup from link</h2>
   <p>Paste your website, Facebook page or Instagram link — the brain reads it and learns your business from it. Your existing brain data stays untouched.</p>
   <input id="brainLinkUrl" placeholder="https://your-website.com" autocomplete="off" inputmode="url">
   <div class="sheet-actions" style="margin-top:12px">
     <button class="secondary" type="button" onclick="closeLinkSheet()">Cancel</button>
-    <button type="button" id="brainLinkGo" onclick="setupBrainFromLink()">Learn from link</button>
+    <button type="button" id="brainLinkGo" class="musa-btn" onclick="setupBrainFromLink()">Learn from link</button>
   </div>
   <p class="muted" id="brainLinkStatus" style="margin:10px 0 0"></p>
 </div>
 
 <div id="toast"></div>
-<script src="/app.js?v=20261212"></script>
-<script src="/brain.js?v=20261212"></script>
+<script src="/app.js?v=20261216"></script>
+<script src="/brain.js?v=20261216"></script>
 </body>
 </html>

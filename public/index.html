@@ -3,15 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#ffffff">
+<meta name="theme-color" content="#0B3D2E">
 <title>Musa WhatsApp Bot Platform — Home</title>
-<link rel="stylesheet" href="/style.css?v=20261215">
+<link rel="stylesheet" href="/style.css?v=20261216">
+<link rel="stylesheet" href="/musa.css?v=20261216">
 </head>
-<body>
+<body class="musa-page">
 <header class="topbar">
   <div class="topbar-inner">
     <button class="burger-btn" id="burgerBtn" type="button" aria-label="Menu" aria-controls="drawer" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
     <div class="brand-name">Musa <em>WhatsApp Bot</em></div>
+    <a class="topbar-gear" href="/notify.html" aria-label="Alerts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></a>
     <a class="topbar-gear" href="/settings.html" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></a>
   </div>
 </header>
@@ -35,45 +37,109 @@
   </nav>
 </aside>
 
-<main>
-  <h1 class="page-title">Home</h1>
-  <div class="scroll-area">
-    <section class="welcome-card">
-      <h2>Welcome Back!</h2>
-      <p>Automate your business with Musa Bot</p>
-      <p class="welcome-status" id="welcomeStatus">Checking WhatsApp status…</p>
-    </section>
-
-    <section class="card link-card">
-      <div class="link-head">
-        <span class="wa-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5.1-1.3A10 10 0 1 0 12 2zm0 18.2c-1.6 0-3.1-.4-4.4-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.6-6.1c-.3-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1-.2.3-.6.8-.8 1-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4 0-.5.1-.7l.4-.5c.1-.2.1-.3 0-.5l-.8-1.9c-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.5.1-.7.3-.2.3-.9.9-.9 2.2s.9 2.5 1.1 2.7c.1.2 1.9 2.9 4.5 4 .6.3 1.1.4 1.5.6.6.2 1.2.2 1.6.1.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.6-.3z"/></svg></span>
-        <div>
-          <h2 id="homeStatusTitle">Checking WhatsApp status…</h2>
-          <p id="homeStatusText">Checking WhatsApp status…</p>
-        </div>
+<main class="musa-home">
+  <!-- Hero -->
+  <section class="musa-hero fade-up" style="--d:.0s">
+    <div class="musa-hero-inner">
+      <div class="musa-hero-text">
+        <h1>Welcome Back,<br>Zaib Gondal!</h1>
+        <p class="musa-hero-tag">Automate &bull; Engage &bull; Grow</p>
+        <p>Take your business to the next level with powerful WhatsApp automation.</p>
+        <a class="musa-btn" href="#quickActions">Explore Features <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg></a>
+        <p class="welcome-status" id="welcomeStatus">Checking WhatsApp status&hellip;</p>
       </div>
-    </section>
-
-    <div class="stats">
-      <div class="stat"><span class="stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span><div class="stat-num" id="leadsCount">0</div><div class="stat-label">Leads</div></div>
-      <div class="stat"><span class="stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg></span><div class="stat-num" id="mediaCount">0</div><div class="stat-label">Media files</div></div>
-      <div class="stat"><span class="stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span><div class="stat-num stat-num-text" id="promptState">Not set</div><div class="stat-label">Bot prompt</div></div>
+      <img class="musa-hero-img" src="/musa-robot.png?v=20261216" alt="Musa robot mascot holding a phone with a WhatsApp chat">
     </div>
+  </section>
 
+  <!-- Stats: every number comes from a real endpoint (see app.js) -->
+  <section class="musa-stats" aria-label="Overview">
+    <div class="musa-stat tone-green fade-up" style="--d:.05s">
+      <div class="musa-stat-top">
+        <span class="musa-stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
+        <div><div class="musa-stat-num" id="leadsCount">&ndash;</div><div class="musa-stat-label">Total Leads</div></div>
+      </div>
+      <svg class="musa-spark" viewBox="0 0 120 26" preserveAspectRatio="none" aria-hidden="true"><path d="M2 20 L18 14 L34 17 L50 8 L66 12 L82 5 L98 9 L118 3"/></svg>
+    </div>
+    <div class="musa-stat tone-blue fade-up" style="--d:.1s">
+      <div class="musa-stat-top">
+        <span class="musa-stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg></span>
+        <div><div class="musa-stat-num" id="messagesSentCount">&ndash;</div><div class="musa-stat-label">Messages Sent</div></div>
+      </div>
+      <svg class="musa-spark" viewBox="0 0 120 26" preserveAspectRatio="none" aria-hidden="true"><path d="M2 18 L18 16 L34 10 L50 13 L66 6 L82 9 L98 4 L118 6"/></svg>
+    </div>
+    <div class="musa-stat tone-purple fade-up" style="--d:.15s">
+      <div class="musa-stat-top">
+        <span class="musa-stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg></span>
+        <div><div class="musa-stat-num" id="mediaCount">&ndash;</div><div class="musa-stat-label">Media Files</div></div>
+      </div>
+      <svg class="musa-spark" viewBox="0 0 120 26" preserveAspectRatio="none" aria-hidden="true"><path d="M2 16 L18 12 L34 15 L50 7 L66 11 L82 5 L98 8 L118 2"/></svg>
+    </div>
+    <div class="musa-stat tone-orange fade-up" style="--d:.2s" id="botStatusStat">
+      <div class="musa-stat-top">
+        <span class="musa-stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4"/><circle cx="9" cy="13" r="1" fill="currentColor"/><circle cx="15" cy="13" r="1" fill="currentColor"/><path d="M9 17h6"/></svg></span>
+        <div><div class="musa-stat-num musa-stat-num-text" id="botStatusValue">&ndash;</div><div class="musa-stat-label">Bot Status</div></div>
+      </div>
+      <svg class="musa-spark" viewBox="0 0 120 26" preserveAspectRatio="none" aria-hidden="true"><path d="M2 20 L18 18 L34 14 L50 15 L66 10 L82 11 L98 7 L118 5"/></svg>
+    </div>
+  </section>
+
+  <!-- WhatsApp Connection -->
+  <section class="musa-card fade-up" style="--d:.25s" aria-label="WhatsApp Connection">
+    <div class="musa-conn">
+      <span class="musa-conn-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5.1-1.3A10 10 0 1 0 12 2zm0 18.2c-1.6 0-3.1-.4-4.4-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.6-6.1c-.3-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1-.2.3-.6.8-.8 1-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4 0-.5.1-.7l.4-.5c.1-.2.1-.3 0-.5l-.8-1.9c-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.5.1-.7.3-.2.3-.9.9-.9 2.2s.9 2.5 1.1 2.7c.1.2 1.9 2.9 4.5 4 .6.3 1.1.4 1.5.6.6.2 1.2.2 1.6.1.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.6-.3z"/></svg></span>
+      <div class="musa-conn-body">
+        <h2 id="homeStatusTitle">Checking WhatsApp status&hellip;</h2>
+        <span class="musa-live-dot" id="homeLiveDot"><i aria-hidden="true"></i><span id="homeLiveDotText">Checking&hellip;</span></span>
+        <p id="homeStatusText">Checking WhatsApp status&hellip;</p>
+        <p id="homeDeviceLine"></p>
+      </div>
+      <button class="musa-btn-ghost" id="homeRefreshBtn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>Refresh</button>
+    </div>
+  </section>
+
+  <!-- Quick Actions -->
+  <h2 class="musa-section-title fade-up" style="--d:.3s" id="quickActions"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>Quick Actions <button class="musa-viewall" type="button" onclick="toggleDrawer()">View All <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg></button></h2>
+  <div class="musa-qa-grid fade-up" style="--d:.35s">
+    <a class="musa-qa-tile qa-green" href="/bulk.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>New<br>Campaign</a>
+    <a class="musa-qa-tile qa-purple" href="/brain.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a4 4 0 0 1 4 4c.5.3 1 .9 1 1.5 0 .4-.2.8-.5 1.1.6.5 1 1.3 1 2.1 0 1-.5 1.9-1.3 2.4.2.4.3.8.3 1.2 0 1.4-1.1 2.5-2.5 2.5h-.5A4.5 4.5 0 0 1 12 22a4 4 0 0 1-4-4c-.6-.2-1-.8-1-1.5 0-.5.3-.9.7-1.2A3 3 0 0 1 7 12.5c0-.7.3-1.4.7-1.9A2.5 2.5 0 0 1 7 8.5C7 6.6 8.6 5 10.5 5c.5 0 1 .1 1.5.3A4 4 0 0 1 12 2z"/></svg>Open<br>Brain</a>
+    <a class="musa-qa-tile qa-blue" href="/media.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>Upload<br>Media</a>
+    <a class="musa-qa-tile qa-orange" href="/leads.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>Manage<br>Leads</a>
   </div>
 
-  <!-- Sticky action bar: the primary button rides above the bottom nav while scrolling. -->
-  <div class="action-bar"><a class="page-link" href="/connect.html">Link WhatsApp now</a></div>
+  <!-- Recent Activity: real campaigns from /campaigns, honest empty state -->
+  <h2 class="musa-section-title fade-up" style="--d:.4s"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>Recent Activity <a class="musa-viewall" href="/bulk.html">View All <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg></a></h2>
+  <section class="musa-card fade-up" style="--d:.45s" aria-label="Recent Activity">
+    <div id="recentActivityList">
+      <p class="musa-skeleton" aria-hidden="true">Loading recent activity</p>
+      <p class="musa-skeleton" aria-hidden="true">Loading recent activity</p>
+    </div>
+  </section>
 
-  <nav class="bottom-nav" aria-label="Pages">
-    <a href="/index.html" class="active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>Home</a>
-    <a href="/connect.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>Connect</a>
-    <a href="/brain.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Brain</a>
-    <button type="button" onclick="toggleDrawer()" aria-label="More pages"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>More</button>
-  </nav>
+  <!-- Bot Status -->
+  <section class="musa-card fade-up" style="--d:.5s" aria-label="Bot Status">
+    <div class="musa-conn">
+      <span class="musa-conn-icon" aria-hidden="true" style="background:linear-gradient(135deg,#22C55E,#15803D)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4"/><circle cx="9" cy="13" r="1" fill="currentColor"/><circle cx="15" cy="13" r="1" fill="currentColor"/><path d="M9 17h6"/></svg></span>
+      <div class="musa-conn-body">
+        <h2>Bot Status <span class="musa-chip" id="botStatusState">Checking&hellip;</span></h2>
+        <p id="botStatusDetail">Checking the live connection&hellip;</p>
+        <p>Bot prompt: <b id="promptState">Not set</b></p>
+      </div>
+    </div>
+  </section>
 </main>
 
+<nav class="musa-bottomnav" aria-label="Pages">
+  <a href="/index.html" class="active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>Home</a>
+  <a href="/connect.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>Connect</a>
+  <a href="/brain.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a4 4 0 0 1 4 4c.5.3 1 .9 1 1.5 0 .4-.2.8-.5 1.1.6.5 1 1.3 1 2.1 0 1-.5 1.9-1.3 2.4.2.4.3.8.3 1.2 0 1.4-1.1 2.5-2.5 2.5h-.5A4.5 4.5 0 0 1 12 22a4 4 0 0 1-4-4c-.6-.2-1-.8-1-1.5 0-.5.3-.9.7-1.2A3 3 0 0 1 7 12.5c0-.7.3-1.4.7-1.9A2.5 2.5 0 0 1 7 8.5C7 6.6 8.6 5 10.5 5c.5 0 1 .1 1.5.3A4 4 0 0 1 12 2z"/></svg>Brain</a>
+  <a class="musa-fab" href="/connect.html" aria-label="Connect WhatsApp"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5.1-1.3A10 10 0 1 0 12 2zm0 18.2c-1.6 0-3.1-.4-4.4-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.6-6.1c-.3-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1-.2.3-.6.8-.8 1-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4 0-.5.1-.7l.4-.5c.1-.2.1-.3 0-.5l-.8-1.9c-.2-.5-.4-.4-.6-.4h-.5c-.2 0-.5.1-.7.3-.2.3-.9.9-.9 2.2s.9 2.5 1.1 2.7c.1.2 1.9 2.9 4.5 4 .6.3 1.1.4 1.5.6.6.2 1.2.2 1.6.1.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.6-.3z"/></svg></a>
+  <a href="/media.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>Media</a>
+  <a href="/leads.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>Leads</a>
+  <a href="/settings.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Settings</a>
+</nav>
+
 <div id="toast"></div>
-<script src="/app.js?v=20261215"></script>
+<script src="/app.js?v=20261216"></script>
 </body>
 </html>

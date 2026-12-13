@@ -93,6 +93,66 @@ function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+// --- Home: animated count-up + relative time (Musa reskin, 2026-12-13) ----
+// Count-up only re-animates when the value actually changed, so the
+// 15s status refresh does not re-animate every time. Reduced-motion
+// users get the final number immediately.
+const _lastCount = {}; // id -> last shown number
+function countUp(id, value) {
+  const el = $(id);
+  if (!el) return;
+  const target = Math.max(0, Math.floor(Number(value) || 0));
+  if (_lastCount[id] === target) { el.textContent = target.toLocaleString('en-US'); return; }
+  const from = _lastCount[id] || 0;
+  _lastCount[id] = target;
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    el.textContent = target.toLocaleString('en-US'); return;
+  }
+  const start = performance.now(), dur = 700;
+  const tick = (now) => {
+    const p = Math.min(1, (now - start) / dur);
+    const eased = 1 - Math.pow(1 - p, 3);
+    el.textContent = Math.round(from + (target - from) * eased).toLocaleString('en-US');
+    if (p < 1) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+function relTime(iso) {
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return '';
+  const s = Math.max(0, Math.floor((Date.now() - t) / 1000));
+  if (s < 60) return 'just now';
+  if (s < 3600) return Math.floor(s / 60) + ' min ago';
+  if (s < 86400) return Math.floor(s / 3600) + ' hr ago';
+  return Math.floor(s / 86400) + 'd ago';
+}
+// Recent Activity on Home: REAL campaigns from /campaigns (newest
+// first). The token-gated /activity feed is not available on Home, so
+// campaigns are the honest activity source here. Empty => honest
+// empty state, never sample rows.
+async function loadRecentActivity() {
+  if (!has('recentActivityList')) return;
+  const el = $('recentActivityList');
+  try {
+    const d = await apiJson(api('/campaigns'));
+    const list = (Array.isArray(d.campaigns) ? d.campaigns : []).slice(0, 4);
+    if (!list.length) {
+      el.innerHTML = '<p class="musa-empty">No activity yet — send your first campaign to see it here.</p>';
+      return;
+    }
+    el.innerHTML = list.map((c) => {
+      const sent = typeof c.sentCount === 'number' ? c.sentCount : (Array.isArray(c.numbers) ? c.numbers.length : 0);
+      const name = String(c.name || c.type || 'Campaign');
+      const tone = c.type === 'draft' ? 'blue' : '';
+      return '<div class="musa-activity-row"><span class="musa-activity-ic ' + tone + '" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg></span>'
+        + '<div class="musa-activity-body"><b>' + esc(name) + '</b><span>' + esc(String(c.status || 'sent')) + (sent ? ' · ' + sent + ' message' + (sent === 1 ? '' : 's') : '') + '</span></div>'
+        + '<span class="musa-activity-time">' + esc(relTime(c.createdAt)) + '</span></div>';
+    }).join('');
+  } catch (e) {
+    el.innerHTML = '<p class="musa-empty">Activity could not be loaded.</p>';
+  }
+}
+
 // --- Pairing code: REAL code from Baileys, 60-second countdown, live polling ---
 function stopCountdown() {
   if (countdownTimer) clearInterval(countdownTimer);
@@ -336,10 +396,24 @@ async function refreshStatus() {
     // --- Home stats + setup steps (only when those ids exist; every refresh) ---
     // Stats are live: leads count, media count, prompt Set / Not set. A setup
     // step gets class "done" (green check + strikethrough) once it is done.
-    if (has('leadsCount') || has('mediaCount') || has('promptState') || has('setupStep1') || has('homeStatusTitle')) {
+    // Messages Sent = real bot replies in the recent activity window
+    // (status.totals.replies) + real campaign messages reached
+    // (status.campaigns.reached, stored). There is NO server-uptime
+    // source, so the 4th card is the live Bot Status (Active/Offline)
+    // from this same status response — never an invented percentage.
+    if (has('leadsCount') || has('mediaCount') || has('promptState') || has('setupStep1') || has('homeStatusTitle') || has('messagesSentCount') || has('botStatusValue')) {
       const mediaLen = (biz.media || []).length;
       const promptSet = !!(biz.prompt && biz.prompt.trim());
-      if (has('mediaCount')) $('mediaCount').textContent = String(mediaLen);
+      if (has('mediaCount')) countUp('mediaCount', mediaLen);
+      if (has('messagesSentCount')) countUp('messagesSentCount', (d.totals && d.totals.replies ? d.totals.replies : 0) + (d.campaigns && d.campaigns.reached ? d.campaigns.reached : 0));
+      if (has('botStatusValue')) $('botStatusValue').textContent = linked ? 'Active' : 'Offline';
+      if (has('botStatusState')) $('botStatusState').textContent = linked ? 'Active' : 'Offline';
+      if (has('botStatusDetail')) $('botStatusDetail').textContent = linked ? 'Your Bot is Active — ready to respond to customers.' : 'Your bot is offline — link WhatsApp on the Connect page to start replying.';
+      if (has('homeLiveDot')) {
+        $('homeLiveDot').classList.toggle('off', !linked);
+        if (has('homeLiveDotText')) $('homeLiveDotText').textContent = linked ? 'Connected Successfully!' : 'Not Connected';
+      }
+      if (has('homeDeviceLine')) $('homeDeviceLine').textContent = linkedPhones.length ? 'Linked: ' + linkedPhones.join(', ') : '';
       if (has('promptState')) $('promptState').textContent = promptSet ? 'Set' : 'Not set';
       if (has('setupStep1')) $('setupStep1').classList.toggle('done', linked);
       if (has('setupStep2')) $('setupStep2').classList.toggle('done', promptSet);
@@ -348,7 +422,7 @@ async function refreshStatus() {
       if (has('homeStatusText')) $('homeStatusText').textContent = linked ? 'Your bot is replying to customers automatically.' : 'WhatsApp is not linked yet.';
       if (has('welcomeStatus')) $('welcomeStatus').textContent = linked ? 'WhatsApp Status: Connected' : 'WhatsApp is not linked yet.';
       if (has('leadsCount')) {
-        apiJson(api('/leads')).then((ld) => { if (has('leadsCount')) $('leadsCount').textContent = String((ld.leads || []).length); }).catch(() => {});
+        apiJson(api('/leads')).then((ld) => { if (has('leadsCount')) countUp('leadsCount', (ld.leads || []).length); }).catch(() => {});
       }
     }
     // Fill the form from saved settings ONLY on first load — never overwrite
@@ -805,6 +879,10 @@ document.addEventListener('DOMContentLoaded', () => {
     $('prompt').addEventListener('input', updatePromptCount);
     updatePromptCount();
   }
+  // Home: Refresh button re-checks status + activity on tap.
+  const hr = $('homeRefreshBtn');
+  if (hr) hr.addEventListener('click', () => { refreshStatus(); loadRecentActivity(); });
+  if (has('recentActivityList')) loadRecentActivity();
   if (has('claimList')) loadClaims();
   refreshStatus();
   if (has('poolAvailableCount')) loadPool();

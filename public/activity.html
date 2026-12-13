@@ -3,9 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#ffffff">
+<meta name="theme-color" content="#0B3D2E">
 <title>Musa WhatsApp Bot Platform — Live Activity</title>
-<link rel="stylesheet" href="/style.css?v=20261215">
+<link rel="stylesheet" href="/style.css?v=20261216">
+<link rel="stylesheet" href="/musa.css?v=20261216">
 </head>
 <body>
 <header class="topbar">
@@ -17,55 +18,58 @@
 </header>
 
 <main>
-  <h1 class="page-title">Live Activity</h1>
+  <section class="musa-hero musa-pagehead fade-up" style="--d:.05s">
+  <h1>Live Activity</h1>
+  <p>Live updates from your bot.</p>
+</section>
 
   <div class="scroll-area" id="scrollArea">
-    <section class="card" id="statusCard">
-      <div class="card-head">
+    <section class="card musa-card fade-up" id="statusCard" style="--d:.10s">
+      <div class="card musa-card fade-up-head" style="--d:.15s">
         <span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></span>
         <h2>Link status</h2>
         <span class="badge not-linked" id="linkBadge">Not linked</span>
       </div>
       <p class="muted" id="linkLine" style="margin:0">Checking…</p>
       <p class="muted" id="bizLine" style="margin:10px 0 0"></p>
-      <p style="margin:10px 0 0"><span class="live-dot"><i></i>Live — updates every 10 seconds</span> <span class="muted" id="updatedAt"></span></p>
+      <p style="margin:10px 0 0"><span class="live-dot musa-live-dot"><i></i>Live — updates every 10 seconds</span> <span class="muted" id="updatedAt"></span></p>
       <button class="secondary small" type="button" onclick="loadActivity()">Refresh now</button>
     </section>
 
-    <section class="card">
-      <div class="card-head">
+    <section class="card musa-card fade-up" style="--d:.20s">
+      <div class="card musa-card fade-up-head" style="--d:.25s">
         <span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
         <h2>Users</h2>
         <span class="private-badge" id="usersCount"></span>
       </div>
-      <div id="usersList"><p class="empty-note">No users yet.</p></div>
+      <div id="usersList"><p class="empty-note musa-empty">No users yet.</p></div>
     </section>
 
-    <section class="card">
-      <div class="card-head">
+    <section class="card musa-card fade-up" style="--d:.30s">
+      <div class="card musa-card fade-up-head" style="--d:.35s">
         <span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
         <h2>Messages received</h2>
         <span class="private-badge" id="incomingCount"></span>
       </div>
-      <div id="incomingList"><p class="empty-note">No messages yet.</p></div>
+      <div id="incomingList"><p class="empty-note musa-empty">No messages yet.</p></div>
     </section>
 
-    <section class="card">
-      <div class="card-head">
+    <section class="card musa-card fade-up" style="--d:.35s">
+      <div class="card musa-card fade-up-head" style="--d:.35s">
         <span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg></span>
         <h2>Replies sent</h2>
         <span class="private-badge" id="repliesCount"></span>
       </div>
-      <div id="repliesList"><p class="empty-note">No replies yet.</p></div>
+      <div id="repliesList"><p class="empty-note musa-empty">No replies yet.</p></div>
     </section>
 
-    <section class="card">
-      <div class="card-head">
+    <section class="card musa-card fade-up" style="--d:.35s">
+      <div class="card musa-card fade-up-head" style="--d:.35s">
         <span class="section-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></span>
         <h2>Events</h2>
         <span class="private-badge" id="eventsCount"></span>
       </div>
-      <div id="eventsList"><p class="empty-note">No events yet.</p></div>
+      <div id="eventsList"><p class="empty-note musa-empty">No events yet.</p></div>
     </section>
   </div>
 </main>
@@ -129,7 +133,7 @@
   function showPrivate() {
     if (timer) { clearInterval(timer); timer = null; }
     document.getElementById('scrollArea').innerHTML =
-      '<section class="card"><h2>This page is private</h2>' +
+      '<section class="card musa-card fade-up" style="--d:.35s"><h2>This page is private</h2>' +
       '<p class="muted">This live-activity page is only for the owner. If you are the owner, open it with the private link that was shared with you.</p></section>';
   }
 
@@ -162,7 +166,7 @@
         '<div class="act-body"><b>' + esc(u.name || u.phone || u.from) + '</b>' +
         '<span class="act-sub">' + esc(u.phone ? u.phone : u.from) + '</span>' +
         '<span class="act-sub">Last seen ' + esc(fmtTime(u.lastSeen)) + ' · ' + esc(u.messages) + ' message' + (u.messages === 1 ? '' : 's') + '</span></div></div>';
-    }).join('') : '<p class="empty-note">No users yet.</p>';
+    }).join('') : '<p class="empty-note musa-empty">No users yet.</p>';
 
     var events = data.events || [];
     var incoming = events.filter(function (e) { return e.type === 'incoming'; });
@@ -173,7 +177,7 @@
         '<span class="act-sub">' + esc(kindLabel(e.kind)) + (e.phone ? ' · ' + esc(e.phone) : '') + '</span>' +
         '<span class="act-text">' + esc(e.preview || '') + '</span></div>' +
         '<span class="act-time">' + esc(fmtTime(e.at)) + '</span></div>';
-    }).join('') : '<p class="empty-note">No messages yet.</p>';
+    }).join('') : '<p class="empty-note musa-empty">No messages yet.</p>';
 
     var replies = events.filter(function (e) { return e.type === 'reply'; });
     setCount('repliesCount', totals.replies != null ? totals.replies : replies.length);
@@ -184,7 +188,7 @@
         '<div class="act-body"><b>To ' + esc(toLabel) + (e.via ? ' (via phone-number chat)' : '') + '</b>' +
         '<span class="act-text">' + esc(e.preview || '') + '</span></div>' +
         '<span class="act-time">' + esc(fmtTime(e.at)) + '</span>' + deliveryBadge(e.delivery) + '</div>';
-    }).join('') : '<p class="empty-note">No replies yet.</p>';
+    }).join('') : '<p class="empty-note musa-empty">No replies yet.</p>';
 
     var timeline = events.filter(function (e) {
       return e.type === 'connect' || e.type === 'disconnect' || e.type === 'badmac' || e.type === 'session-reset';
@@ -194,7 +198,7 @@
       return '<div class="act-row">' + iconFor(e.type) +
         '<div class="act-body"><b>' + eventText(e) + '</b></div>' +
         '<span class="act-time">' + esc(fmtTime(e.at)) + '</span></div>';
-    }).join('') : '<p class="empty-note">No events yet.</p>';
+    }).join('') : '<p class="empty-note musa-empty">No events yet.</p>';
   }
 
   window.loadActivity = async function () {
