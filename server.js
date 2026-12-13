@@ -40,6 +40,10 @@ const clients = require('./src/clients');
 const channels = require('./src/channels');
 const access = require('./src/access');
 const adminAuth = require('./src/admin-auth');
+const firebase = require('./src/firebase');
+const userAuth = require('./src/user-auth');
+const userScope = require('./src/user-scope');
+const crypto = require('crypto');
 
 // Board-leads import (Campaigns v2, 2026-12-11): src/board-leads.js
 // is Worker B's module — parseBoardLeads(data) and fetchBoardLeads().
@@ -60,6 +64,23 @@ function loadBoardLeads() {
 }
 const { execFile } = require('child_process');
 const os = require('os');
+
+// Facebook Brain seeding (2026-12-13, Worker C owns src/facebook-brain.js):
+// loaded lazily so a missing module never crashes boot — the seed
+// route answers 503 until the module lands. Never stubbed here.
+let facebookBrainModule = null;
+let facebookBrainMissing = false;
+function loadFacebookBrain() {
+  if (facebookBrainModule) return facebookBrainModule;
+  if (facebookBrainMissing) return null;
+  try {
+    facebookBrainModule = require('./src/facebook-brain');
+    return facebookBrainModule;
+  } catch (_) {
+    facebookBrainMissing = true;
+    return null;
+  }
+}
 
 // CRASH GUARD (2026-12-11, live incident 2026-12-10 22:01:25 PKT):
 // Baileys retries a failed decrypt in a fire-and-forget promise
@@ -109,6 +130,13 @@ app.use((req, res, next) => {
 app.use(express.static(path.join(__dirname, 'public')));
 app.use('/media', express.static(UPLOAD_ROOT));
 
+// Ownership (2026-12-13, Firebase auth, src/user-scope.js): one
+// middleware on the whole /api/business/:id/* prefix. A normal user
+// touching a business they do not own gets 403; super-admin and
+// anonymous pass through unchanged in this phase (see user-scope.js
+// — anonymous lockdown is phase 2, not here).
+app.use('/api/business/:id', userScope.requireOwnership);
+
 function businessId(req) {
   return String(req.params.id || req.query.businessId || 'musa-social-store').trim() || 'musa-social-store';
 }
@@ -131,6 +159,232 @@ function normalizePhone(v) {
 
 // --- Health ---
 app.get('/api/health', (req, res) => res.json({ ok: true, time: new Date().toISOString() }));
+
+// --- Firebase auth (2026-12-13, Worker A) ---------------------------
+// Sign-in is Firebase (Google / Facebook) on the client; the server
+// only ever sees a Firebase ID token, verifies it with Firebase
+// Admin, and mints its own platform session token (src/admin-auth.js
+// — the same token family the admin login uses, carrying uid + role).
+// Nothing here returns a secret: /api/auth/config exposes only the
+// public web config, and the service account never leaves the server.
+
+// Public Firebase web config for the sign-in pages. The values are
+// public client keys (safe to ship to the browser); the service
+// account is never included. From FIREBASE_WEB_CONFIG_JSON, or the
+// individual FIREBASE_API_KEY / FIREBASE_AUTH_DOMAIN /
+// FIREBASE_PROJECT_ID / FIREBASE_STORAGE_BUCKET /
+// FIREBASE_MESSAGING_SENDER_ID / FIREBASE_APP_ID vars.
+function firebaseWebConfig() {
+  const pick = (p) => {
+    if (!p || typeof p !== 'object') return null;
+    const out = {};
+    if (p.apiKey) out.apiKey = String(p.apiKey);
+    if (p.authDomain) out.authDomain = String(p.authDomain);
+    if (p.projectId) out.projectId = String(p.projectId);
+    if (p.storageBucket) out.storageBucket = String(p.storageBucket);
+    if (p.messagingSenderId) out.messagingSenderId = String(p.messagingSenderId);
+    if (p.appId) out.appId = String(p.appId);
+    return Object.keys(out).length ? out : null;
+  };
+  const json = process.env.FIREBASE_WEB_CONFIG_JSON;
+  if (json) {
+    try { return pick(JSON.parse(json)); } catch (_) { return null; }
+  }
+  return pick({
+    apiKey: process.env.FIREBASE_API_KEY,
+    authDomain: process.env.FIREBASE_AUTH_DOMAIN,
+    projectId: process.env.FIREBASE_PROJECT_ID,
+    storageBucket: process.env.FIREBASE_STORAGE_BUCKET,
+    messagingSenderId: process.env.FIREBASE_MESSAGING_SENDER_ID,
+    appId: process.env.FIREBASE_APP_ID,
+  });
+}
+
+app.get('/api/auth/config', (req, res) => {
+  res.json({ configured: firebase.isConfigured(), webConfig: firebaseWebConfig() });
+});
+
+// Exchange a Firebase ID token for a platform session token.
+// Rate limit reuses the admin-login pattern: max 5 failed
+// verifications per IP per 15 minutes, then a temporary 429.
+app.post('/api/auth/session', async (req, res) => {
+  const key = adminAuth.clientKey(req);
+  const lock = adminAuth.loginLockStatus(key);
+  if (lock.locked) {
+    return res.status(429).json({
+      error: 'Too many failed sign-in attempts — try again in ' + Math.ceil(lock.retryAfterSeconds / 60) + ' minute(s).',
+      retryAfterSeconds: lock.retryAfterSeconds,
+    });
+  }
+  if (!firebase.isConfigured()) {
+    return res.status(503).json({ error: 'FIREBASE_NOT_CONFIGURED', message: 'Authentication is not set up yet — the server has no Firebase service account.' });
+  }
+  const idToken = String((req.body || {}).idToken || '').trim();
+  if (!idToken) return res.status(400).json({ error: 'idToken is required' });
+  let decoded;
+  try {
+    decoded = await firebase.verifyIdToken(idToken);
+  } catch (e) {
+    adminAuth.recordFailedLogin(key);
+    return res.status(401).json({ error: 'Invalid or expired sign-in token — please sign in again.' });
+  }
+  adminAuth.clearFailedLogins(key);
+  const uid = String(decoded.uid || '');
+  if (!uid) return res.status(401).json({ error: 'Invalid or expired sign-in token — please sign in again.' });
+  const provider = decoded.firebase && decoded.firebase.sign_in_provider ? String(decoded.firebase.sign_in_provider) : null;
+  let record = null;
+  try {
+    record = await userAuth.ensureUserRecord(uid, {
+      email: decoded.email || null,
+      name: decoded.name || null,
+      photoURL: decoded.picture || null,
+      providers: provider ? [provider] : [],
+    });
+  } catch (e) {
+    console.error('ensureUserRecord failed:', (e && e.message) || e);
+  }
+  const role = (record && record.role) || 'user';
+  const session = adminAuth.mintSession({ uid, role });
+  res.json({
+    sessionToken: session.token,
+    expiresAt: session.expiresAt,
+    uid,
+    email: (record && record.email) || decoded.email || null,
+    name: (record && record.name) || decoded.name || null,
+    role,
+    mustChangePassword: false,
+  });
+});
+
+// Log out: revoke this platform session token. Always succeeds — a
+// missing or already-revoked token is still "logged out".
+app.post('/api/auth/logout', (req, res) => {
+  adminAuth.revokeSession(userScope.bearerToken(req));
+  res.json({ ok: true });
+});
+
+// Who am I: the signed-in user's record + the businesses they own.
+// Role 'admin' sees every business. 401 without a valid user session
+// (a super-admin session has no uid and is not a user session).
+app.get('/api/auth/me', async (req, res) => {
+  const info = adminAuth.getSessionInfo(userScope.bearerToken(req));
+  if (!info || !info.uid) return res.status(401).json({ error: 'Sign in required.' });
+  let record = null;
+  try { record = await userAuth.getUserRecord(info.uid); } catch (_) { /* Firestore unavailable — session info still answers */ }
+  const role = info.role || (record && record.role) || 'user';
+  const all = store.listBusinesses();
+  const mine = role === 'admin' ? all : all.filter((b) => b && b.ownerUid === info.uid);
+  res.json({
+    uid: info.uid,
+    email: (record && record.email) || null,
+    name: (record && record.name) || null,
+    photoURL: (record && record.photoURL) || null,
+    role,
+    businesses: mine.map((b) => ({ id: b.id, name: b.name || '' })),
+  });
+});
+
+// Create a business, owned by the caller. Super-admin-created
+// businesses get ownerUid null (legacy). Name is required, max 80
+// characters; the id is a URL slug from the name, unique-ified with
+// a short random suffix when the slug is taken.
+app.post('/api/businesses', (req, res) => {
+  const caller = userScope.resolveCaller(req);
+  if (caller.type === 'anonymous') return res.status(401).json({ error: 'Sign in required.' });
+  const name = String((req.body || {}).name || '').trim();
+  if (!name) return res.status(400).json({ error: 'Enter a business name.' });
+  if (name.length > 80) return res.status(400).json({ error: 'Business name must be at most 80 characters.' });
+  let slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'business';
+  const taken = new Set(store.listBusinesses().map((b) => b.id));
+  while (taken.has(slug)) slug = slug.replace(/-[0-9a-f]{6}$/, '') + '-' + crypto.randomBytes(3).toString('hex');
+  const business = store.getBusiness(slug);
+  business.name = name;
+  business.ownerUid = caller.type === 'user' ? caller.uid : null;
+  store.saveBusiness(business);
+  res.json({ id: business.id, name: business.name });
+});
+
+// --- Super-admin user management (Firebase users) -----------------
+// Gated by adminTokenOk, like every other /api/admin/* route: a
+// missing/wrong token gets a plain 404, never a hint the data exists.
+
+app.get('/api/admin/users', async (req, res) => {
+  if (!adminTokenOk(req)) return res.status(404).json({ error: 'Not found' });
+  if (!firebase.isConfigured()) return res.json({ configured: false, users: [] });
+  try {
+    const users = await userAuth.listUserRecords();
+    res.json({ configured: true, users });
+  } catch (e) {
+    console.error('listUserRecords failed:', (e && e.message) || e);
+    res.status(500).json({ error: 'Could not list users.' });
+  }
+});
+
+app.post('/api/admin/users/:uid/disable', async (req, res) => {
+  if (!adminTokenOk(req)) return res.status(404).json({ error: 'Not found' });
+  try {
+    const updated = await userAuth.setUserDisabled(String(req.params.uid || ''), true);
+    if (!updated) return res.status(404).json({ error: 'Unknown user' });
+    res.json({ ok: true });
+  } catch (e) {
+    if (e && e.code === 'FIREBASE_NOT_CONFIGURED') return res.status(503).json({ error: 'FIREBASE_NOT_CONFIGURED' });
+    console.error('disable user failed:', (e && e.message) || e);
+    res.status(500).json({ error: 'Could not disable user.' });
+  }
+});
+
+app.post('/api/admin/users/:uid/enable', async (req, res) => {
+  if (!adminTokenOk(req)) return res.status(404).json({ error: 'Not found' });
+  try {
+    const updated = await userAuth.setUserDisabled(String(req.params.uid || ''), false);
+    if (!updated) return res.status(404).json({ error: 'Unknown user' });
+    res.json({ ok: true });
+  } catch (e) {
+    if (e && e.code === 'FIREBASE_NOT_CONFIGURED') return res.status(503).json({ error: 'FIREBASE_NOT_CONFIGURED' });
+    console.error('enable user failed:', (e && e.message) || e);
+    res.status(500).json({ error: 'Could not enable user.' });
+  }
+});
+
+app.post('/api/admin/users/:uid/revoke', async (req, res) => {
+  if (!adminTokenOk(req)) return res.status(404).json({ error: 'Not found' });
+  const uid = String(req.params.uid || '');
+  if (firebase.isConfigured()) {
+    try { await userAuth.revokeUserTokens(uid); } catch (_) { /* unknown Firebase user — platform sessions are still revoked below */ }
+  }
+  adminAuth.revokeSessionsForUid(uid);
+  res.json({ ok: true });
+});
+
+// --- Facebook Brain seeding (Worker C module, wired here) ----------
+// Bearer user session who owns the business, or super-admin. The
+// access token is used for the Graph calls only — never stored,
+// never logged, never put in the business object or the reply.
+app.post('/api/business/:id/facebook/seed', async (req, res) => {
+  const caller = userScope.resolveCaller(req);
+  if (caller.type === 'anonymous') return res.status(401).json({ error: 'Sign in required.' });
+  const id = businessId(req);
+  const existing = store.listBusinesses().find((b) => b && b.id === id);
+  if (!existing) return res.status(404).json({ error: 'Business not found' });
+  if (caller.type === 'user' && existing.ownerUid && existing.ownerUid !== caller.uid) {
+    return res.status(403).json({ error: 'Not your business' });
+  }
+  const accessToken = String((req.body || {}).accessToken || '').trim();
+  if (!accessToken) return res.status(400).json({ error: 'Facebook access token is required.' });
+  const fb = loadFacebookBrain();
+  if (!fb || typeof fb.seedFromFacebook !== 'function') {
+    return res.status(503).json({ error: 'FACEBOOK_SEED_UNAVAILABLE' });
+  }
+  const business = store.getBusiness(id);
+  try {
+    const result = await fb.seedFromFacebook({ business, accessToken });
+    store.saveBusiness(business);
+    res.json(result);
+  } catch (e) {
+    const status = (e && e.status) || 500;
+    res.status(status).json({ error: String((e && e.message) || e) });
+  }
+});
 
 // --- 1. WhatsApp Connect: REAL pairing code from Baileys, in real time ---
 // The code comes from sock.requestPairingCode(phone) — never invented here.
