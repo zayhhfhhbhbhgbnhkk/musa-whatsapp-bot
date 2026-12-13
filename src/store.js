@@ -114,6 +114,12 @@ function defaultBusiness(id) {
     // channelSentTo (2026-12-12): person digits -> true once the
     // channel invite was sent to them, so it is never sent twice.
     channelSentTo: {},
+    // Device access (2026-12-13, Worker A): approved devices that
+    // may use the admin-gated routes without the owner's activity
+    // token — { deviceId, deviceName, label, status:
+    // 'pending'|'approved'|'denied', deviceToken, requestedAt,
+    // decidedAt, lastSeenAt }. See src/access.js.
+    accessUsers: [],
     createdAt: new Date().toISOString(),
   };
 }
