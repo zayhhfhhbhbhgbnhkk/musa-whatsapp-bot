@@ -125,6 +125,12 @@ function defaultBusiness(id) {
     // "done". deliveryMessage: the text sent to the customer when the
     // owner confirms with no extra details ({name} = customer name).
     alertFlow: { enabled: false, deliveryMessage: '' },
+    // Voice-note replies (2026-12-14, Zaib): when a customer asks
+    // to be explained/guided in voice, the reply goes as a generated
+    // WhatsApp voice note (src/voice-reply.js) instead of text.
+    // Default ON; the owner can switch it off in Settings. Text
+    // stays the default reply — voice is only ever on request.
+    voiceRepliesEnabled: true,
     // Device access (2026-12-13, Worker A): approved devices that
     // may use the admin-gated routes without the owner's activity
     // token — { deviceId, deviceName, label, status:
@@ -183,6 +189,11 @@ function getBusiness(id) {
     if (typeof b.alertFlow.enabled !== 'boolean') { b.alertFlow.enabled = false; migrated = true; }
     if (typeof b.alertFlow.deliveryMessage !== 'string') { b.alertFlow.deliveryMessage = ''; migrated = true; }
   }
+  // Voice-note replies (2026-12-14): businesses created before the
+  // setting existed get it ON (the default) — missing/non-boolean
+  // means true everywhere it is read, so this only makes the stored
+  // record explicit for the Settings page.
+  if (typeof b.voiceRepliesEnabled !== 'boolean') { b.voiceRepliesEnabled = true; migrated = true; }
   const seen = new Set(b.doNotReply.map((v) => String(v || '').replace(/\D/g, '')).filter(Boolean));
   if (Array.isArray(b.accounts)) {
     for (const a of b.accounts) {

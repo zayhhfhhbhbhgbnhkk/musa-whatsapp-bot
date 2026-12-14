@@ -39,6 +39,7 @@ const activity = require('./activity');
 const stats = require('./stats');
 const conversations = require('./conversations');
 const channels = require('./channels');
+const voiceReply = require('./voice-reply');
 
 const sessions = new Map(); // sessionKey(businessId, phone) -> { businessId, phone, sock, status, connected, pairingCode, pairingExpiresAt }
 const histories = new Map(); // businessId:phone:customerJid -> [{role, text}]
@@ -1717,94 +1718,130 @@ async function handleIncoming(businessId, phone, sock, msg) {
   let replySent = false;
   let sentMsgId = null;
   let sentJid = replyJid; // the address the reply actually went out on (the fallback below can change it)
-  try {
-    await sendHumanLike(sock, replyJid, reply.text, async () => {
-      if (reply.mediaId) {
-        const media = (business.media || []).find((m) => m.id === reply.mediaId);
-        if (media) {
-          const filePath = path.join(store.DATA_DIR, 'uploads', businessId, media.filename);
-          if (fs.existsSync(filePath)) {
-            const buffer = fs.readFileSync(filePath);
-            const mediaCaption = ai.mediaIntroText(media, ai.detectLanguage(text));
-            if (media.kind === 'image') await sock.sendMessage(replyJid, { image: buffer, caption: mediaCaption });
-            else if (media.kind === 'video') await sock.sendMessage(replyJid, { video: buffer, caption: mediaCaption });
-            else if (media.kind === 'audio') await sock.sendMessage(replyJid, { audio: buffer, ptt: true });
-          }
-        }
-      }
-      const sent = await sock.sendMessage(replyJid, { text: reply.text });
-      sentMsgId = sent && sent.key && sent.key.id;
-    });
-    replySent = true;
-  } catch (e) {
-    // The socket died while sending (2026-11-22, Zaib: the customer
-    // saw "typing…" and then nothing — sendMessage threw Boom 428
-    // "Connection Closed" while the board still said linked, and the
-    // reply silently vanished). The reply must not vanish: mark the
-    // socket dead, reconnect, and send the SAME reply once the new
-    // socket is live. Text only on the retry — the media may already
-    // have gone out, and a second picture would double-send it.
-    // BUT (2026-12-10, live incident 12:20:55 PKT): not every send
-    // failure means the socket is dead. A "bad-request" send failed
-    // while the socket was still live, and the old code treated ANY
-    // error as a dead socket — markSocketDead + reconnect created a
-    // SECOND live socket for the same number, WhatsApp closed them
-    // with 440 (connection replaced) in turn, and the number flapped
-    // every 2–3s for 9 minutes. So: only a connection-dead error
-    // (see isConnectionDeadError) reconnects. Any other failure
-    // retries ONCE on the same live socket and, if that fails too,
-    // fails the reply WITHOUT reconnecting.
-    if (!isConnectionDeadError(e)) {
-      console.error('Customer reply send failed (socket still live), retrying once without reconnecting:', (e && e.message) || e);
-      try {
-        await sendHumanLike(sock, replyJid, reply.text, async () => {
-          const sent = await sock.sendMessage(replyJid, { text: reply.text });
-          sentMsgId = sent && sent.key && sent.key.id;
-        });
-        replySent = true;
-      } catch (e2) {
-        console.error('Customer reply retry failed (no reconnect):', (e2 && e2.message) || e2);
-        // Bad-request on the routed address (2026-12-11, Gondal):
-        // the server refuses a session fetch for that addressing
-        // (LID-only user), while the alternate addressing holds a
-        // working session. Try it once — the reply must not vanish
-        // for an addressing choice. Text only, same as the retry.
-        if (isBadRequestError(e2)) {
-          const altJid = alternateJidFor(business, replyJid);
-          if (altJid) {
-            console.error('Customer reply bad-request on', replyJid, '— trying alternate address', altJid);
-            try {
-              await sendHumanLike(sock, altJid, reply.text, async () => {
-                const sent = await sock.sendMessage(altJid, { text: reply.text });
-                sentMsgId = sent && sent.key && sent.key.id;
-              });
-              replySent = true;
-              sentJid = altJid;
-            } catch (e3) {
-              console.error('Customer reply alternate-address send failed:', (e3 && e3.message) || e3);
-            }
-          }
-        }
-      }
-    } else {
-      console.error('Customer reply send failed, reconnecting + retrying:', (e && e.message) || e);
-      markSocketDead(businessId, clean);
-      try {
-        const live = await waitForLiveSocket(businessId, clean, 25000);
-        const liveSession = sessions.get(sessionKey(businessId, clean));
-        if (live && liveSession && liveSession.sock) {
-          await sendHumanLike(liveSession.sock, replyJid, reply.text, async () => {
-            const sent = await liveSession.sock.sendMessage(replyJid, { text: reply.text });
+  // Media the Brain picked, sent once only: on the voice path it
+  // goes out before the voice note, and if the voice send then
+  // fails the text fallback must not send the same picture twice.
+  let mediaAlreadySent = false;
+  const sendReplyMedia = async () => {
+    if (!reply.mediaId || mediaAlreadySent) return;
+    const media = (business.media || []).find((m) => m.id === reply.mediaId);
+    if (!media) return;
+    const filePath = path.join(store.DATA_DIR, 'uploads', businessId, media.filename);
+    if (!fs.existsSync(filePath)) return;
+    const buffer = fs.readFileSync(filePath);
+    const mediaCaption = ai.mediaIntroText(media, ai.detectLanguage(text));
+    if (media.kind === 'image') await sock.sendMessage(replyJid, { image: buffer, caption: mediaCaption });
+    else if (media.kind === 'video') await sock.sendMessage(replyJid, { video: buffer, caption: mediaCaption });
+    else if (media.kind === 'audio') await sock.sendMessage(replyJid, { audio: buffer, ptt: true });
+    else return;
+    mediaAlreadySent = true;
+  };
+  // The existing text send path, unchanged (media + text, same-
+  // socket retry, alternate-JID retry, reconnect retry). It is the
+  // default reply AND the fallback for every voice failure below.
+  const sendTextReplyPath = async () => {
+    try {
+      await sendHumanLike(sock, replyJid, reply.text, async () => {
+        await sendReplyMedia();
+        const sent = await sock.sendMessage(replyJid, { text: reply.text });
+        sentMsgId = sent && sent.key && sent.key.id;
+      });
+      replySent = true;
+    } catch (e) {
+      // The socket died while sending (2026-11-22, Zaib: the customer
+      // saw "typing…" and then nothing — sendMessage threw Boom 428
+      // "Connection Closed" while the board still said linked, and the
+      // reply silently vanished). The reply must not vanish: mark the
+      // socket dead, reconnect, and send the SAME reply once the new
+      // socket is live. Text only on the retry — the media may already
+      // have gone out, and a second picture would double-send it.
+      // BUT (2026-12-10, live incident 12:20:55 PKT): not every send
+      // failure means the socket is dead. A "bad-request" send failed
+      // while the socket was still live, and the old code treated ANY
+      // error as a dead socket — markSocketDead + reconnect created a
+      // SECOND live socket for the same number, WhatsApp closed them
+      // with 440 (connection replaced) in turn, and the number flapped
+      // every 2–3s for 9 minutes. So: only a connection-dead error
+      // (see isConnectionDeadError) reconnects. Any other failure
+      // retries ONCE on the same live socket and, if that fails too,
+      // fails the reply WITHOUT reconnecting.
+      if (!isConnectionDeadError(e)) {
+        console.error('Customer reply send failed (socket still live), retrying once without reconnecting:', (e && e.message) || e);
+        try {
+          await sendHumanLike(sock, replyJid, reply.text, async () => {
+            const sent = await sock.sendMessage(replyJid, { text: reply.text });
             sentMsgId = sent && sent.key && sent.key.id;
           });
           replySent = true;
-        } else {
-          console.error('Customer reply retry skipped: socket did not come back live in time');
+        } catch (e2) {
+          console.error('Customer reply retry failed (no reconnect):', (e2 && e2.message) || e2);
+          // Bad-request on the routed address (2026-12-11, Gondal):
+          // the server refuses a session fetch for that addressing
+          // (LID-only user), while the alternate addressing holds a
+          // working session. Try it once — the reply must not vanish
+          // for an addressing choice. Text only, same as the retry.
+          if (isBadRequestError(e2)) {
+            const altJid = alternateJidFor(business, replyJid);
+            if (altJid) {
+              console.error('Customer reply bad-request on', replyJid, '— trying alternate address', altJid);
+              try {
+                await sendHumanLike(sock, altJid, reply.text, async () => {
+                  const sent = await sock.sendMessage(altJid, { text: reply.text });
+                  sentMsgId = sent && sent.key && sent.key.id;
+                });
+                replySent = true;
+                sentJid = altJid;
+              } catch (e3) {
+                console.error('Customer reply alternate-address send failed:', (e3 && e3.message) || e3);
+              }
+            }
+          }
         }
-      } catch (e2) {
-        console.error('Customer reply retry failed:', (e2 && e2.message) || e2);
+      } else {
+        console.error('Customer reply send failed, reconnecting + retrying:', (e && e.message) || e);
+        markSocketDead(businessId, clean);
+        try {
+          const live = await waitForLiveSocket(businessId, clean, 25000);
+          const liveSession = sessions.get(sessionKey(businessId, clean));
+          if (live && liveSession && liveSession.sock) {
+            await sendHumanLike(liveSession.sock, replyJid, reply.text, async () => {
+              const sent = await liveSession.sock.sendMessage(replyJid, { text: reply.text });
+              sentMsgId = sent && sent.key && sent.key.id;
+            });
+            replySent = true;
+          } else {
+            console.error('Customer reply retry skipped: socket did not come back live in time');
+          }
+        } catch (e2) {
+          console.error('Customer reply retry failed:', (e2 && e2.message) || e2);
+        }
       }
     }
+  };
+  // Voice-note reply (2026-12-14, Zaib): ONLY when the customer
+  // asked for voice and the owner has not switched it off in
+  // Settings (voiceRepliesEnabled, default ON) does the reply go
+  // as a generated voice note — 'recording' presence while it is
+  // made, the same human delay, links as a follow-up text. In
+  // every other case, and on ANY voice failure (conversion / TTS /
+  // ffmpeg / voice-send), deliverVoiceOrText runs
+  // sendTextReplyPath above, so the customer is never left without
+  // a reply and the default stays text. The customer's own words
+  // decide (rawText); a transcribed customer voice note has no
+  // rawText, so its transcript decides instead.
+  const voiceResult = await voiceReply.deliverVoiceOrText({
+    sock,
+    jid: replyJid,
+    customerText: rawText && rawText.trim() ? rawText : text,
+    replyText: reply.text,
+    business,
+    delayMs: humanDelayMs(reply.text),
+    sendMedia: sendReplyMedia,
+    sendTextFallback: sendTextReplyPath,
+  });
+  if (voiceResult.sent) {
+    replySent = true;
+    sentMsgId = voiceResult.msgId;
   }
   if (replySent) console.log('Reply sent to', fromJid, sentJid !== fromJid ? '(via ' + sentJid + ')' : '', sentMsgId ? '(id ' + sentMsgId + ')' : '');
   else console.error('Reply NOT sent to', fromJid, '(send + retry both failed)');
