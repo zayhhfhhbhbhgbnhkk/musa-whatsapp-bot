@@ -1093,7 +1093,7 @@ app.post('/api/admin/business/:id/accounts/:phone/remove', (req, res, next) => {
 app.post('/api/business/:id/settings', (req, res) => {
   const id = businessId(req);
   const business = store.getBusiness(id);
-  const { name, prompt, leadEmail, leadWhatsapp, replyDelaySeconds, bulkGapSeconds, channelInviteMessage, bulkDailyCap, bulkRestAfter, bulkRestSeconds, alertFlow } = req.body || {};
+  const { name, prompt, leadEmail, leadWhatsapp, replyDelaySeconds, bulkGapSeconds, channelInviteMessage, bulkDailyCap, bulkRestAfter, bulkRestSeconds, alertFlow, voiceRepliesEnabled } = req.body || {};
   if (name !== undefined) business.name = String(name);
   if (prompt !== undefined) business.prompt = String(prompt);
   if (leadEmail !== undefined) business.leadEmail = String(leadEmail).trim();
@@ -1111,6 +1111,19 @@ app.post('/api/business/:id/settings', (req, res) => {
     if (typeof alertFlow.enabled === 'boolean') af.enabled = alertFlow.enabled;
     if (typeof alertFlow.deliveryMessage === 'string') af.deliveryMessage = alertFlow.deliveryMessage.slice(0, 1000);
     business.alertFlow = af;
+  }
+  // Voice-note replies (2026-12-14, Zaib): when a customer asks to
+  // be explained/guided in voice, the reply goes as a generated
+  // voice note instead of text (src/voice-reply.js). Default ON —
+  // a missing field means true (see store.js migration), so old
+  // businesses need no rewrite. Boolean coercion: a real boolean
+  // is stored as-is, 'true'/'false' strings and 1/0 are coerced,
+  // anything else is ignored. Exposed to the Settings page through
+  // publicBusiness() in GET /status and this route's response.
+  if (voiceRepliesEnabled !== undefined) {
+    if (typeof voiceRepliesEnabled === 'boolean') business.voiceRepliesEnabled = voiceRepliesEnabled;
+    else if (voiceRepliesEnabled === 'true' || voiceRepliesEnabled === 1) business.voiceRepliesEnabled = true;
+    else if (voiceRepliesEnabled === 'false' || voiceRepliesEnabled === 0) business.voiceRepliesEnabled = false;
   }
   // Channel invite message (2026-12-12): the text sent with the
   // channel links to a new customer after their first reply.
