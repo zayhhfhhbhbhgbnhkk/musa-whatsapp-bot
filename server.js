@@ -43,6 +43,7 @@ const adminAuth = require('./src/admin-auth');
 const firebase = require('./src/firebase');
 const userAuth = require('./src/user-auth');
 const userScope = require('./src/user-scope');
+const voiceReply = require('./src/voice-reply');
 const crypto = require('crypto');
 
 // Board-leads import (Campaigns v2, 2026-12-11): src/board-leads.js
@@ -1179,6 +1180,70 @@ app.post('/api/business/:id/settings', (req, res) => {
   }
   store.saveBusiness(business);
   res.json({ business: activity.publicBusiness(business) });
+});
+
+// --- Voice preview (2026-12-16, Zaib): hear the exact voice --------
+// POST /api/business/:id/voice-preview { lang: 'ur' | 'en', text? }
+// Synthesizes a short sample with the SAME pipeline a customer's
+// voice note uses (src/voice-reply.js: same Edge neural voice, same
+// spoken-text prep, Roman Urdu -> Urdu script conversion, same
+// MP3 -> OGG/Opus conversion) and returns the audio file, so the
+// owner can hear the real voice from Settings before any customer
+// does. Gate: none added here on purpose — this route sits under
+// the /api/business/:id prefix, so userScope.requireOwnership (the
+// exact gate POST /settings writes pass through) already covers it.
+// Light rate limit per business so the free TTS cannot be hammered.
+// Any synthesis failure is a plain JSON error, never a crash.
+const VOICE_PREVIEW_SAMPLES = {
+  ur: 'السلام علیکم! موسٰی سوشل اسٹور میں خوش آمدید۔ میں آپ کی کیا مدد کر سکتا ہوں؟ آپ مجھ سے کسی بھی سروس کی قیمت اور تفصیل پوچھ سکتے ہیں۔',
+  en: 'Assalam-o-Alaikum, and welcome to Musa Social Store. How can I help you today? You can ask me about any of our services, their prices, and how to order.',
+};
+const VOICE_PREVIEW_MAX_CHARS = 300;
+const VOICE_PREVIEW_LIMIT = 10; // per business per minute
+const voicePreviewHits = new Map(); // businessId -> [timestamps]
+
+app.post('/api/business/:id/voice-preview', async (req, res) => {
+  const id = businessId(req);
+  const body = req.body || {};
+  const lang = String(body.lang || '').trim().toLowerCase();
+  if (lang !== 'ur' && lang !== 'en') {
+    return res.status(400).json({ error: 'lang must be "ur" or "en"' });
+  }
+  // Rate limit: sliding 60s window, counted per business.
+  const now = Date.now();
+  const hits = (voicePreviewHits.get(id) || []).filter((t) => now - t < 60000);
+  if (hits.length >= VOICE_PREVIEW_LIMIT) {
+    voicePreviewHits.set(id, hits);
+    return res.status(429).json({ error: 'Too many voice previews — wait a minute and try again.' });
+  }
+  hits.push(now);
+  voicePreviewHits.set(id, hits);
+
+  store.getBusiness(id); // mirror POST /settings: business resolves the same way
+  const custom = typeof body.text === 'string' ? body.text.trim() : '';
+  const sourceText = (custom || VOICE_PREVIEW_SAMPLES[lang]).slice(0, VOICE_PREVIEW_MAX_CHARS);
+  // Same spoken-text prep as a real voice note: a URL is never read
+  // aloud, markdown/emoji are stripped.
+  const { spoken } = voiceReply.prepareSpokenText(sourceText);
+  if (!spoken) {
+    return res.status(400).json({ error: 'Nothing to speak — write some words for the voice to say.' });
+  }
+  try {
+    // Roman Urdu preview text goes through the same Urdu-script
+    // conversion a customer voice note gets, so pronunciation in
+    // the preview is exactly what customers will hear.
+    const toSpeak = lang === 'ur'
+      ? await voiceReply.convertRomanUrduToUrduScript(spoken)
+      : spoken;
+    const ogg = await voiceReply.synthesizeVoiceNote(toSpeak, lang);
+    res.setHeader('Content-Type', 'audio/ogg; codecs=opus');
+    res.setHeader('Content-Disposition', 'inline; filename="voice-preview-' + lang + '.ogg"');
+    res.setHeader('Cache-Control', 'no-store');
+    return res.send(ogg);
+  } catch (e) {
+    console.error('[voice-preview] synthesis failed for business ' + id + ':', (e && e.message) || e);
+    return res.status(502).json({ error: 'The voice sample could not be made right now — please try again in a moment.' });
+  }
 });
 
 // --- 3. Media upload: images / voice / video ---
